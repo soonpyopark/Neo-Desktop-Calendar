@@ -13,6 +13,13 @@ export function shiftDateKey(dateKey: string, deltaDays: number): string {
   return toDateKey(addDays(parseDateKey(dateKey), deltaDays))
 }
 
+/** Whole-day delta from `fromKey` to `toKey` (YYYY-MM-DD). */
+export function dateKeyDeltaDays(fromKey: string, toKey: string): number {
+  const from = parseDateKey(fromKey).getTime()
+  const to = parseDateKey(toKey).getTime()
+  return Math.round((to - from) / 86400000)
+}
+
 export function eventDurationDays(
   event: Pick<CalendarEvent, 'startDate' | 'endDate'>
 ): number {

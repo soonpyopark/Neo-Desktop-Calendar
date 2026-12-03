@@ -11,12 +11,11 @@ import {
 import { createPortal } from 'react-dom'
 import { useAppDialog } from './AppDialogProvider'
 import { InteractionUI } from './InteractionUI'
-import { listDeletableCompletedEvents } from '../lib/deleteCompletedForDay'
 import { DayColorPalette } from './DayColorPalette'
 import { DayHighlightPalette } from './DayHighlightPalette'
 import { EventCopyDateFlyout } from './EventCopyDateFlyout'
 import { EmojiPickerButton } from './EmojiPickerButton'
-import { shiftDateKey } from '../lib/shiftEventDates'
+import { dateKeyDeltaDays, shiftDateKey } from '../lib/shiftEventDates'
 import { EventAccentGlyph } from './EventAccentGlyph'
 import { EventAttachButton } from './EventAttachButton'
 import { EventLinkButton } from './EventLinkButton'
@@ -140,8 +139,8 @@ export type DayQuickEditPopoverProps = {
   ) => void
   onEditEvent?: (event: CalendarEvent) => void
   onAttachFiles?: (event: CalendarEvent) => void | Promise<void>
-  /** Bulk-delete completed rows for this day (recurring = this date only). */
-  onDeleteCompleted?: (completedEvents: CalendarEvent[]) => void | Promise<void>
+  /** Delete the selected event (recurring → scope dialog / panel from host). */
+  onDeleteEvent?: (event: CalendarEvent) => void | Promise<void>
   /** Inline stack order (browser / unlocked desktop). Default 35. */
   zIndex?: number
   /** Raise this panel above sibling overlays (e.g. event detail). */
@@ -296,7 +295,7 @@ export function DayQuickEditPopover({
   onCopyEvent,
   onEditEvent,
   onAttachFiles,
-  onDeleteCompleted,
+  onDeleteEvent,
   zIndex = 35,
   onRaise,
   onDismissEventDetail
@@ -310,6 +309,7 @@ export function DayQuickEditPopover({
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(focusEvent)
   const [copyFlyoutOpen, setCopyFlyoutOpen] = useState(false)
   const [copyBusy, setCopyBusy] = useState(false)
+  const [copyBusyMode, setCopyBusyMode] = useState<'copy' | 'move' | null>(null)
   const copyTriggerRef = useRef<HTMLButtonElement>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [paletteStyle, setPaletteStyle] = useState<CSSProperties | undefined>()
@@ -318,7 +318,7 @@ export function DayQuickEditPopover({
   const [highlightStyle, setHighlightStyle] = useState<CSSProperties | undefined>()
   const [optimisticDayHighlight, setOptimisticDayHighlight] = useState<string | null>(dayHighlight)
   const [saving, setSaving] = useState(false)
-  const [deletingCompleted, setDeletingCompleted] = useState(false)
+  const [deletingEvent, setDeletingEvent] = useState(false)
   const [orderOverride, setOrderOverride] = useState<string[] | null>(null)
   const [dragSeriesId, setDragSeriesId] = useState<string | null>(null)
   const [dropSeriesId, setDropSeriesId] = useState<string | null>(null)
@@ -489,26 +489,21 @@ export function DayQuickEditPopover({
     return [...holidays, ...ordered]
   }, [storeDayEvents, orderOverride])
 
-  const completedDeletable = useMemo(
-    () => listDeletableCompletedEvents(dayEvents),
-    [dayEvents]
-  )
-
-  const handleDeleteCompleted = (): void => {
-    if (!canEdit || !onDeleteCompleted || deletingCompleted) return
-    const targets = listDeletableCompletedEvents(dayEvents)
-    if (targets.length === 0) return
+  const handleDeleteSelected = (): void => {
+    if (!canEdit || !onDeleteEvent || deletingEvent || !selectedEvent) return
+    if (selectedEvent.calendarId === HOLIDAYS_KR_CALENDAR_ID) return
     void (async () => {
-      const ok = await confirm(
-        `완료된 일정 ${targets.length}건을 삭제할까요?\n(반복 일정은 이 날짜만 삭제됩니다.)`,
-        { variant: 'danger', confirmLabel: '삭제' }
-      )
+      const label = (selectedEvent.title || '').trim() || '제목 없음'
+      const ok = await confirm(`「${label}」 일정을 삭제할까요?`, {
+        variant: 'danger',
+        confirmLabel: '삭제'
+      })
       if (!ok) return
-      setDeletingCompleted(true)
+      setDeletingEvent(true)
       try {
-        await onDeleteCompleted(targets)
+        await onDeleteEvent(selectedEvent)
       } finally {
-        setDeletingCompleted(false)
+        setDeletingEvent(false)
       }
     })()
   }
@@ -538,7 +533,7 @@ export function DayQuickEditPopover({
     setDragSeriesId(null)
     setDropSeriesId(null)
     setSaving(false)
-    setDeletingCompleted(false)
+    setDeletingEvent(false)
     const id = window.setTimeout(() => {
       if (!focusEvent) inputRef.current?.focus()
     }, 30)
@@ -1241,8 +1236,8 @@ export function DayQuickEditPopover({
                   ref={copyTriggerRef}
                   type="button"
                   className="day-quick-edit-edit"
-                  title="다른 날짜로 복사"
-                  aria-label="다른 날짜로 복사"
+                  title="다른 날짜로 복사 또는 이동"
+                  aria-label="다른 날짜로 복사 또는 이동"
                   aria-expanded={copyFlyoutOpen}
                   disabled={copyDisabled}
                   onClick={(e) => {
@@ -1261,23 +1256,26 @@ export function DayQuickEditPopover({
                 </button>
               )
             })()}
-            {onDeleteCompleted ? (
+            {onDeleteEvent ? (
               <button
                 type="button"
                 className="day-quick-edit-edit"
                 title={
-                  completedDeletable.length > 0
-                    ? `완료된 일정 ${completedDeletable.length}건 삭제`
-                    : '완료된 일정 삭제'
+                  selectedEvent && selectedEvent.calendarId !== HOLIDAYS_KR_CALENDAR_ID
+                    ? '선택한 일정 삭제'
+                    : '선택한 일정 삭제 (일정 선택 필요)'
                 }
-                aria-label="완료된 일정 삭제"
+                aria-label="선택한 일정 삭제"
                 disabled={
-                  !canEdit || completedDeletable.length === 0 || deletingCompleted
+                  !canEdit ||
+                  deletingEvent ||
+                  !selectedEvent ||
+                  selectedEvent.calendarId === HOLIDAYS_KR_CALENDAR_ID
                 }
                 onClick={(e) => {
                   e.preventDefault()
                   e.stopPropagation()
-                  handleDeleteCompleted()
+                  handleDeleteSelected()
                 }}
               >
                 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
@@ -1297,19 +1295,43 @@ export function DayQuickEditPopover({
         defaultDate={shiftDateKey(dateKey, 1)}
         anchorRef={copyTriggerRef}
         busy={copyBusy}
+        busyMode={copyBusyMode}
         onClose={() => {
           if (!copyBusy) setCopyFlyoutOpen(false)
         }}
-        onConfirm={async (targetDate) => {
+        onCopy={async (targetDate) => {
           if (!selectedEvent || !onCopyEvent || copyBusy) return
+          setCopyBusyMode('copy')
           setCopyBusy(true)
           try {
             await onCopyEvent(selectedEvent, targetDate)
             setCopyFlyoutOpen(false)
           } finally {
             setCopyBusy(false)
+            setCopyBusyMode(null)
           }
         }}
+        onMove={
+          onShiftEvent
+            ? async (targetDate) => {
+                if (!selectedEvent || copyBusy) return
+                const deltaDays = dateKeyDeltaDays(dateKey, targetDate)
+                if (!deltaDays) {
+                  setCopyFlyoutOpen(false)
+                  return
+                }
+                setCopyBusyMode('move')
+                setCopyBusy(true)
+                try {
+                  await onShiftEvent(selectedEvent, deltaDays)
+                  setCopyFlyoutOpen(false)
+                } finally {
+                  setCopyBusy(false)
+                  setCopyBusyMode(null)
+                }
+              }
+            : undefined
+        }
       />
 
       {paletteOpen && canEdit

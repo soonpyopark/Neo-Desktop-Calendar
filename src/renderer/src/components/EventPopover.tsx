@@ -9,7 +9,7 @@ import {
 import { useAppDialog } from './AppDialogProvider'
 import { EventCopyDateFlyout } from './EventCopyDateFlyout'
 import { EventDetailCalendarName, EventDetailContent } from './EventDetailContent'
-import { shiftDateKey } from '../lib/shiftEventDates'
+import { dateKeyDeltaDays, shiftDateKey } from '../lib/shiftEventDates'
 import {
   getAnchoredPopoverPosition,
   getCenteredPanelStyle,
@@ -83,6 +83,8 @@ export function EventPopover({
   const { confirm } = useAppDialog()
   const shellZIndex = zIndex + 1
   const [copyFlyoutOpen, setCopyFlyoutOpen] = useState(false)
+  const [flyoutBusy, setFlyoutBusy] = useState(false)
+  const [flyoutBusyMode, setFlyoutBusyMode] = useState<'copy' | 'move' | null>(null)
   const copyTriggerRef = useRef<HTMLButtonElement>(null)
   const popoverOptions = {
     width: EVENT_DETAIL_PANEL_WIDTH,
@@ -251,8 +253,8 @@ export function EventPopover({
                     type="button"
                     className={toolbarBtnClass}
                     onClick={() => setCopyFlyoutOpen((open) => !open)}
-                    aria-label="다른 날짜로 복사"
-                    title="다른 날짜로 복사"
+                    aria-label="다른 날짜로 복사 또는 이동"
+                    title="다른 날짜로 복사 또는 이동"
                     aria-expanded={copyFlyoutOpen}
                     disabled={copying || shifting}
                   >
@@ -321,15 +323,45 @@ export function EventPopover({
           open={copyFlyoutOpen}
           defaultDate={shiftDateKey(dayKey || event.startDate, 1)}
           anchorRef={copyTriggerRef}
-          busy={copying}
+          busy={copying || shifting || flyoutBusy}
+          busyMode={flyoutBusyMode}
           onClose={() => {
-            if (!copying) setCopyFlyoutOpen(false)
+            if (!copying && !shifting && !flyoutBusy) setCopyFlyoutOpen(false)
           }}
-          onConfirm={async (targetDate) => {
-            if (copying) return
-            await onCopyToDate(event, targetDate)
-            setCopyFlyoutOpen(false)
+          onCopy={async (targetDate) => {
+            if (copying || shifting || flyoutBusy) return
+            setFlyoutBusyMode('copy')
+            setFlyoutBusy(true)
+            try {
+              await onCopyToDate(event, targetDate)
+              setCopyFlyoutOpen(false)
+            } finally {
+              setFlyoutBusy(false)
+              setFlyoutBusyMode(null)
+            }
           }}
+          onMove={
+            onShiftDate
+              ? async (targetDate) => {
+                  if (copying || shifting || flyoutBusy) return
+                  const baseDate = dayKey || event.startDate
+                  const deltaDays = dateKeyDeltaDays(baseDate, targetDate)
+                  if (!deltaDays) {
+                    setCopyFlyoutOpen(false)
+                    return
+                  }
+                  setFlyoutBusyMode('move')
+                  setFlyoutBusy(true)
+                  try {
+                    onShiftDate(event, deltaDays)
+                    setCopyFlyoutOpen(false)
+                  } finally {
+                    setFlyoutBusy(false)
+                    setFlyoutBusyMode(null)
+                  }
+                }
+              : undefined
+          }
         />
       ) : null}
     </div>

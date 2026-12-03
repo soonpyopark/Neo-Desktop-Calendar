@@ -500,8 +500,7 @@ export function CalendarGrid({
     undo,
     redo,
     canUndo,
-    canRedo,
-    deleteCompletedForDay
+    canRedo
   } = useCalendarStore()
 
   const [viewMode, setViewMode] = useState<ViewMode>('month')
@@ -1923,26 +1922,32 @@ export function CalendarGrid({
     ]
   )
 
-  const handleQuickEditDeleteCompleted = useCallback(
-    async (completedEvents: CalendarEvent[]): Promise<void> => {
+  const handleQuickEditDeleteEvent = useCallback(
+    async (event: CalendarEvent): Promise<void> => {
       if (!requireEdit() || !quickEdit?.dateKey) return
-      try {
-        const { deleted, failed } = await deleteCompletedForDay(
-          completedEvents,
-          quickEdit.dateKey
-        )
-        if (failed > 0) {
-          await alert(
-            deleted > 0
-              ? `완료된 일정 ${deleted}건을 삭제했습니다. ${failed}건은 삭제하지 못했습니다.`
-              : '완료된 일정을 삭제하지 못했습니다.'
-          )
-        }
-      } catch (error) {
-        await alert(error instanceof Error ? error.message : '완료된 일정을 삭제하지 못했습니다.')
+      const master = findMasterEvent(event)
+      if (!master || master.calendarId === HOLIDAYS_KR_CALENDAR_ID) {
+        await alert('일정을 찾을 수 없습니다.')
+        return
       }
+      if (!isRecurringEvent(master)) {
+        await removeEvent(master.id)
+        closePanelsAfterEventDelete()
+        return
+      }
+      const occurrenceDate =
+        getOccurrenceDate(event, quickEdit.dateKey) || master.startDate
+      setPendingDelete({ master, occurrenceDate })
+      setScopeDialog({ mode: 'delete' })
     },
-    [alert, deleteCompletedForDay, quickEdit?.dateKey, requireEdit]
+    [
+      alert,
+      closePanelsAfterEventDelete,
+      findMasterEvent,
+      quickEdit?.dateKey,
+      removeEvent,
+      requireEdit
+    ]
   )
 
   /** MDC DayQuickEditPopover — resolve occurrence id to series master before patch. */
@@ -3557,8 +3562,8 @@ export function CalendarGrid({
           onToggleCompleted={(event, completed) => {
             void handleQuickEditToggleCompleted(event, completed)
           }}
-          onDeleteCompleted={(completedEvents) => {
-            void handleQuickEditDeleteCompleted(completedEvents)
+          onDeleteEvent={(event) => {
+            void handleQuickEditDeleteEvent(event)
           }}
           onDayColorChange={(color) => {
             const next = { ...dayColors }

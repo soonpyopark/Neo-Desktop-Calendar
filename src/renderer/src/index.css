@@ -3736,7 +3736,8 @@ html.neo-panel-window.dark form.shell-solid-surface.rounded-lg {
 }
 
 .event-copy-date-flyout-cancel,
-.event-copy-date-flyout-confirm {
+.event-copy-date-flyout-confirm,
+.event-copy-date-flyout-move {
   border: 0;
   border-radius: 999px;
   padding: 0.35rem 0.85rem;
@@ -3755,8 +3756,15 @@ html.neo-panel-window.dark form.shell-solid-surface.rounded-lg {
   color: #fff;
 }
 
+.event-copy-date-flyout-move {
+  background: var(--gcal-blue-soft, #e8f0fe);
+  color: var(--gcal-blue, #1a73e8);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gcal-blue, #1a73e8) 35%, transparent);
+}
+
 .event-copy-date-flyout-cancel:disabled,
-.event-copy-date-flyout-confirm:disabled {
+.event-copy-date-flyout-confirm:disabled,
+.event-copy-date-flyout-move:disabled {
   cursor: not-allowed;
   opacity: 0.45;
 }

@@ -17,9 +17,13 @@ import {
 } from '../../../shared/mdcExport/eventOccurrences.js'
 import {
   buildRecurringCompletePayload,
-  openRecurrenceCompletePanel
+  openRecurrenceCompletePanel,
+  openRecurrenceDeletePanel
 } from '../lib/recurrenceComplete'
-import { applyRecurringEdit as applyRecurringEditCore } from '../lib/recurrenceMutations'
+import {
+  applyRecurringDelete as applyRecurringDeleteCore,
+  applyRecurringEdit as applyRecurringEditCore
+} from '../lib/recurrenceMutations'
 import { copyEventToDate } from '../lib/copyEventToDate'
 import { applyEventDateShift } from '../lib/shiftEventDates'
 import {
@@ -62,7 +66,6 @@ export function QuickEditWindowApp(): ReactElement | null {
     removeEvent,
     patchStoreSettings,
     visibleEvents,
-    deleteCompletedForDay,
     setEventRange
   } = useCalendarStore()
 
@@ -70,7 +73,7 @@ export function QuickEditWindowApp(): ReactElement | null {
   const [authReady, setAuthReady] = useState(false)
   const [canEdit, setCanEdit] = useState(false)
   const [scopeDialog, setScopeDialog] = useState<{
-    mode: 'complete' | 'shift'
+    mode: 'complete' | 'shift' | 'delete'
   } | null>(null)
   const [pendingComplete, setPendingComplete] = useState<{
     master: CalendarEvent
@@ -81,6 +84,10 @@ export function QuickEditWindowApp(): ReactElement | null {
     master: CalendarEvent
     occurrenceDate: string
     deltaDays: number
+  } | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<{
+    master: CalendarEvent
+    occurrenceDate: string
   } | null>(null)
 
   useEffect(() => {
@@ -279,26 +286,35 @@ export function QuickEditWindowApp(): ReactElement | null {
     [addEvent, alert, canEdit, findMasterEvent, init?.dateKey]
   )
 
-  const handleQuickEditDeleteCompleted = useCallback(
-    async (completedEvents: CalendarEvent[]): Promise<void> => {
+  const handleQuickEditDeleteEvent = useCallback(
+    async (event: CalendarEvent): Promise<void> => {
       if (!canEdit || !init?.dateKey) return
+      const master = findMasterEvent(event)
+      if (!master || master.calendarId === HOLIDAYS_KR_CALENDAR_ID) {
+        await alert('일정을 찾을 수 없습니다.')
+        return
+      }
       try {
-        const { deleted, failed } = await deleteCompletedForDay(
-          completedEvents,
-          init.dateKey
-        )
-        if (failed > 0) {
-          await alert(
-            deleted > 0
-              ? `완료된 일정 ${deleted}건을 삭제했습니다. ${failed}건은 삭제하지 못했습니다.`
-              : '완료된 일정을 삭제하지 못했습니다.'
-          )
+        if (!isRecurringEvent(master)) {
+          await removeEvent(master.id)
+          window.neoCalendar.closeQuickEditWindow?.()
+          return
+        }
+        const occurrenceDate =
+          getOccurrenceDate(event, init.dateKey) || master.startDate
+        const opened = await openRecurrenceDeletePanel({
+          eventId: master.id,
+          occurrenceDate
+        })
+        if (!opened) {
+          setPendingDelete({ master, occurrenceDate })
+          setScopeDialog({ mode: 'delete' })
         }
       } catch (error) {
-        await alert(error instanceof Error ? error.message : '완료된 일정을 삭제하지 못했습니다.')
+        await alert(error instanceof Error ? error.message : '일정을 삭제하지 못했습니다.')
       }
     },
-    [alert, canEdit, deleteCompletedForDay, init?.dateKey]
+    [alert, canEdit, findMasterEvent, init?.dateKey, removeEvent]
   )
 
   const handleReorderEvents = useCallback(
@@ -345,6 +361,19 @@ export function QuickEditWindowApp(): ReactElement | null {
             allEvents: store.events
           }
         )
+        return
+      }
+      if (mode === 'delete' && pendingDelete?.master) {
+        const { master, occurrenceDate } = pendingDelete
+        setPendingDelete(null)
+        await applyRecurringDeleteCore(
+          { editEvent, removeEvent },
+          master,
+          occurrenceDate,
+          scope,
+          store.events
+        )
+        window.neoCalendar.closeQuickEditWindow?.()
       }
     } catch (error) {
       await alert(error instanceof Error ? error.message : '반복 일정 처리에 실패했습니다.')
@@ -434,8 +463,8 @@ export function QuickEditWindowApp(): ReactElement | null {
         onToggleCompleted={(event, completed) => {
           void handleQuickEditToggleCompleted(event, completed)
         }}
-        onDeleteCompleted={(completedEvents) => {
-          void handleQuickEditDeleteCompleted(completedEvents)
+        onDeleteEvent={(event) => {
+          void handleQuickEditDeleteEvent(event)
         }}
         onDayColorChange={(color) => {
           const next = { ...dayColors }
@@ -505,6 +534,7 @@ export function QuickEditWindowApp(): ReactElement | null {
         onClose={() => {
           setScopeDialog(null)
           if (scopeDialog?.mode === 'complete') setPendingComplete(null)
+          else if (scopeDialog?.mode === 'delete') setPendingDelete(null)
           else setPendingShift(null)
         }}
         onSelect={(scope) => {

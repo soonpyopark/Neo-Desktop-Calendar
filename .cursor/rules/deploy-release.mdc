@@ -1,0 +1,80 @@
+---
+description: Neo Desktop Calendar 배포·윈도우 첨부(배포해줘 / 윈배포해줘) 절차 — NAS4USB와 동일 의미
+alwaysApply: true
+---
+
+# 배포 (= `배포해줘`)
+
+사용자가 **배포** / **"배포해줘"** 를 요청하면 아래를 **한 번에** 수행한다. 중간에 확인 질문을 하지 않는다.
+작업 위치는 저장소 루트(`Neo Calendar`).
+
+## 태그 증가 규칙 (`vX.Y.Z-N`)
+
+- `N`은 `0`–`9`만 사용한다.
+- 예: `v1.2.3-0` → `v1.2.3-1`
+- `N`이 `9`이면 패치를 올리고 `N`을 `0`으로: `v1.2.3-9` → `v1.2.4-0`
+- 최신 태그를 `git tag --sort=-v:refname`으로 확인한 뒤 다음 태그를 계산한다.
+
+## 버전 맞추기
+
+- 표시 버전 `APP_VERSION`은 네 자리: `X.Y.Z.N` (예: `1.2.3.6`) → `src/shared/constants.ts`
+- npm/`package.json` 버전은 semver: `X.Y.Z-N` (예: `1.2.3-6`) — `scripts/sync-version.mjs`가 네 자리를 하이픈 semver로 맞춘다.
+- `node scripts/sync-version.mjs --refresh-stamp`로 `package.json` / lock / License.rtf / 스탬프를 맞춘다.
+
+## 절차 순서
+
+1. 배포에 포함할 소스 변경을 커밋한다.
+   - 제외: `native/**/obj/**`, `tsconfig*.tsbuildinfo`, 로컬 `.env`(시크릿), 빌드만으로 생긴 dirt를 커밋하라는 요청이 없으면 스탬프/`package-lock` 잔여도 정리 후 진행.
+2. `APP_VERSION` / `package.json` 버전을 새 태그에 맞게 올리고 `sync-version` 실행 후 버전 커밋(또는 1과 합침).
+3. 새 태그 생성: `git tag vX.Y.Z-N`
+4. `main`과 태그를 리모트에 푸시한다 (`github` 필수, `origin`/GitLab은 가능하면).
+5. macOS 빌드는 항상 `npm run build:update_all:mac`으로 한다 (`build:dist:mac`만 쓰지 않는다). Mac에서만 가능.
+6. GitHub Release를 새 태그로 등록하고 산출물을 첨부한다 (`gh release create`).
+   - **이전 Latest 릴리스 본문을 이력으로 남긴다.** 지우기 전에 `gh release view <이전태그> --json body,name,tagName` 으로 본문을 읽고, 새 릴리스 노트는 아래 형식으로 만든다. 이번 변경만 `--notes`에 쓰고 이전 내용을 손으로 다시 쓰지 않는다.
+     ```markdown
+     ## 변경
+     - (이번 버전 사용자 관점 변경)
+
+     ## 파일
+     - (이번에 올리는 파일명)
+
+     ## 이전 버전 이력
+
+     ### {이전 릴리스 제목}
+     {이전 본문의 ## 변경 내용}
+
+     {이전에 이미 있던 ## 이전 버전 이력 아래 내용 — 있으면 그대로 이어 붙임}
+     ```
+   - 이전 본문이 레거시 평문(제목 줄 + `-` 목록 누적)이면, 그 전체를 `## 이전 버전 이력` 아래에 붙인다.
+7. **이전** 태그·릴리스를 삭제한다 (`gh release delete` + 원격 태그 삭제 + 로컬 태그 삭제). 직전 태그 하나만 삭제한다. 6번에서 이력을 붙인 뒤에만 삭제한다.
+
+---
+
+# 윈도우 첨부 (= `윈배포해줘`)
+
+NAS4USB / tiny-pdf-editor-neo의 **반대 OS 첨부**(이미 올린 릴리스에 Windows 산출물만 추가)와 같다.
+사용자가 **"윈배포해줘"** 라고 하면 **이미 등록된 최신 릴리스**에 Windows 첨부파일만 올린다.
+버전 올리기·태그 생성·릴리스 생성·이전 릴리스 삭제는 **하지 않는다**.
+
+## 절차
+
+1. `git fetch` 후 로컬을 최신 `main`(또는 최신 릴리스 태그와 같은 커밋)에 맞춘다.
+   - 빌드 잔여물(`native/**/obj/**`, `tsconfig*.tsbuildinfo`, 로컬 스탬프 dirt 등)이 있으면 폐기한다.
+2. 대상 태그 = `gh release list -L 1`의 Latest (`vX.Y.Z-N`). 없으면 중단하고 알린다.
+3. **Windows에서** `npm run build:update_all` 실행 (`update:all` + `build:release`).
+4. 산출물(동일 스탬프):
+   - `msi/Neo Desktop Calendar v{APP_VERSION}_{stamp}.msi`
+   - `msi/Neo Desktop Calendar v{APP_VERSION}_{stamp}_portable.zip`
+   (`*_macOS*` 는 올리지 않는다.)
+5. `gh release upload <태그> <msi> <portable.zip> --clobber` 로 **기존 릴리스에만** 첨부한다.
+6. 보고: 릴리스 URL, 업로드한 파일명. 빌드로 생긴 로컬 스탬프/헬퍼 dirt는 커밋·푸시하지 않고, 다음 sync 때처럼 폐기해도 된다 (사용자가 커밋을 요청한 경우만 예외).
+
+## 하지 말 것
+
+- 새 태그 / `gh release create` / 버전 bump / 이전 릴리스·태그 삭제
+- macOS 산출물을 이 절차에서 빌드·업로드
+- 확인 질문으로 흐름을 멈추기
+
+## 인증
+
+- `gh` 미로그인 시 먼저 로그인(또는 ConnectScm)을 진행한 뒤 릴리스·삭제를 이어서 한다.

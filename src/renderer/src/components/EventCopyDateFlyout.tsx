@@ -15,7 +15,7 @@ import { shiftDateKey } from '../lib/shiftEventDates'
 import DateInput from './DateInput'
 import { InteractionUI } from './InteractionUI'
 
-const FLYOUT_WIDTH = 260
+const FLYOUT_WIDTH = 280
 const FLYOUT_HEIGHT = 120
 
 export type EventCopyDateFlyoutProps = {
@@ -24,18 +24,23 @@ export type EventCopyDateFlyoutProps = {
   defaultDate: string
   anchorRef: RefObject<HTMLElement | null>
   busy?: boolean
+  /** Which action is in flight — drives button labels. */
+  busyMode?: 'copy' | 'move' | null
   onClose: () => void
-  onConfirm: (targetDate: string) => void | Promise<void>
+  onCopy: (targetDate: string) => void | Promise<void>
+  onMove?: (targetDate: string) => void | Promise<void>
 }
 
-/** Small date picker to copy an event onto another day. */
+/** Small date picker to copy or move an event onto another day. */
 export function EventCopyDateFlyout({
   open,
   defaultDate,
   anchorRef,
   busy = false,
+  busyMode = null,
   onClose,
-  onConfirm
+  onCopy,
+  onMove
 }: EventCopyDateFlyoutProps): ReactElement | null {
   const panelRef = useRef<HTMLDivElement>(null)
   const [date, setDate] = useState(defaultDate)
@@ -111,24 +116,27 @@ export function EventCopyDateFlyout({
 
   if (!open || !style) return null
 
+  const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(date)
+  const canAct = !busy && dateOk
+
   return createPortal(
     <InteractionUI
       ref={panelRef}
       className="event-copy-date-flyout interaction-ui"
       style={style}
       role="dialog"
-      aria-label="다른 날짜로 복사"
+      aria-label="다른 날짜로 복사 또는 이동"
       onMouseDown={(event) => {
         event.stopPropagation()
         setIgnoreMouseEvents(false)
       }}
       onClick={(event) => event.stopPropagation()}
     >
-      <p className="event-copy-date-flyout-title">복사할 날짜</p>
+      <p className="event-copy-date-flyout-title">복사·이동할 날짜</p>
       <DateInput
         value={date}
         onChange={setDate}
-        aria-label="복사 대상 날짜"
+        aria-label="복사 또는 이동 대상 날짜"
         disabled={busy}
       />
       <div className="event-copy-date-flyout-actions">
@@ -143,13 +151,25 @@ export function EventCopyDateFlyout({
         <button
           type="button"
           className="event-copy-date-flyout-confirm"
-          disabled={busy || !/^\d{4}-\d{2}-\d{2}$/.test(date)}
+          disabled={!canAct}
           onClick={() => {
-            void onConfirm(date)
+            void onCopy(date)
           }}
         >
-          {busy ? '복사 중…' : '복사'}
+          {busy && busyMode === 'copy' ? '복사 중…' : '복사'}
         </button>
+        {onMove ? (
+          <button
+            type="button"
+            className="event-copy-date-flyout-move"
+            disabled={!canAct}
+            onClick={() => {
+              void onMove(date)
+            }}
+          >
+            {busy && busyMode === 'move' ? '이동 중…' : '이동'}
+          </button>
+        ) : null}
       </div>
     </InteractionUI>,
     document.body

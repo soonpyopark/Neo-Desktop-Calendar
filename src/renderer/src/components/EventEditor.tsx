@@ -48,7 +48,7 @@ import { openExternalUrl } from '../lib/openExternal'
 import { copyEventToDate } from '../lib/copyEventToDate'
 import { isSaveShortcut } from '../lib/keyboard'
 import { clampFixedPosition } from '../lib/popoverPosition'
-import { shiftDateKey } from '../lib/shiftEventDates'
+import { dateKeyDeltaDays, shiftDateKey } from '../lib/shiftEventDates'
 import { InteractionUI } from './InteractionUI'
 import { useAppDialog } from './AppDialogProvider'
 import DateInput from './DateInput'
@@ -167,6 +167,7 @@ export function EventEditor({
   const [endTime, setEndTime] = useState(DEFAULT_END_TIME);
   const [copyFlyoutOpen, setCopyFlyoutOpen] = useState(false)
   const [copyBusy, setCopyBusy] = useState(false)
+  const [copyBusyMode, setCopyBusyMode] = useState(null)
   const [shiftBusy, setShiftBusy] = useState(false)
   const copyTriggerRef = useRef(null)
   const [repeat, setRepeat] = useState('none');
@@ -732,7 +733,8 @@ export function EventEditor({
   }
 
   const handleCopyConfirm = async (targetDate) => {
-    if (!canShiftOrCopy || !event?.id || copyBusy) return
+    if (!canShiftOrCopy || !event?.id || copyBusy || shiftBusy) return
+    setCopyBusyMode('copy')
     setCopyBusy(true)
     try {
       if (onCopyToDate) {
@@ -751,6 +753,34 @@ export function EventEditor({
       await alert(err instanceof Error ? err.message : '일정을 복사하지 못했습니다.')
     } finally {
       setCopyBusy(false)
+      setCopyBusyMode(null)
+    }
+  }
+
+  const handleMoveConfirm = async (targetDate) => {
+    if (!canShiftOrCopy || !event?.id || copyBusy || shiftBusy) return
+    const baseDate = startDate || event.startDate
+    const deltaDays = dateKeyDeltaDays(baseDate, targetDate)
+    if (!deltaDays) {
+      setCopyFlyoutOpen(false)
+      return
+    }
+    setCopyBusyMode('move')
+    setCopyBusy(true)
+    try {
+      if (onShiftDate) {
+        await onShiftDate(deltaDays)
+      } else {
+        if (startDate) setStartDate(shiftDateKey(startDate, deltaDays))
+        if (endDate) setEndDate(shiftDateKey(endDate, deltaDays))
+        if (repeatUntil) setRepeatUntil(shiftDateKey(repeatUntil, deltaDays))
+      }
+      setCopyFlyoutOpen(false)
+    } catch (err) {
+      await alert(err instanceof Error ? err.message : '일정을 이동하지 못했습니다.')
+    } finally {
+      setCopyBusy(false)
+      setCopyBusyMode(null)
     }
   }
 
@@ -889,8 +919,8 @@ export function EventEditor({
                     type="button"
                     className="event-editor-action-btn"
                     onClick={() => setCopyFlyoutOpen((open) => !open)}
-                    aria-label="다른 날짜로 복사"
-                    title="다른 날짜로 복사"
+                    aria-label="다른 날짜로 복사 또는 이동"
+                    title="다른 날짜로 복사 또는 이동"
                     aria-expanded={copyFlyoutOpen}
                     disabled={shiftBusy || copyBusy}
                   >
@@ -1316,11 +1346,13 @@ export function EventEditor({
           open={copyFlyoutOpen}
           defaultDate={shiftDateKey(startDate || event?.startDate || toDateKey(new Date()), 1)}
           anchorRef={copyTriggerRef}
-          busy={copyBusy}
+          busy={copyBusy || shiftBusy}
+          busyMode={copyBusyMode}
           onClose={() => {
-            if (!copyBusy) setCopyFlyoutOpen(false)
+            if (!copyBusy && !shiftBusy) setCopyFlyoutOpen(false)
           }}
-          onConfirm={(targetDate) => void handleCopyConfirm(targetDate)}
+          onCopy={(targetDate) => void handleCopyConfirm(targetDate)}
+          onMove={(targetDate) => void handleMoveConfirm(targetDate)}
         />
       ) : null}
     </div>

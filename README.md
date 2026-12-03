@@ -173,6 +173,15 @@ Electron 캐시는 그 아래 `.neo-desktop-calendar/electron-profile`에 둡니
 | `npm run build:update_all` | `update:all` 후 `build:release` (MSI + portable, 동일 스탬프) |
 | `npm run build:update_all:mac` | `update:all` 후 `build:dist:mac` (DMG + zip, 동일 스탬프, Mac에서만) |
 
+### 배포 키워드 (에이전트)
+
+NAS4USB와 같은 의미입니다. 절차는 [`.cursor/rules/deploy-release.mdc`](.cursor/rules/deploy-release.mdc).
+
+| 말 | 의미 |
+| --- | --- |
+| **배포해줘** | 버전·태그 증가 → 빌드 → GitHub Release 생성 → 이전 태그/릴리스 삭제(이력 이어붙임) |
+| **윈배포해줘** | 이미 있는 Latest 릴리스에 Windows MSI·portable만 첨부 (버전/태그/릴리스 생성·삭제는 하지 않음) |
+
 공개 배포 시 라이선스: **AGPL-3.0** ([`LICENSE`](LICENSE))  
 제3자 고지: [`legal/THIRD_PARTY_NOTICES.md`](legal/THIRD_PARTY_NOTICES.md)  
 (설치본: `resources/notices/LICENSE`, `resources/notices/THIRD_PARTY_NOTICES.md`)
