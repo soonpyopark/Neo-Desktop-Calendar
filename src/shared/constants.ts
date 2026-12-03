@@ -11,8 +11,8 @@ export const APP_TITLE = `${APP_NAME} v${APP_VERSION}`
 export const SITE_URL = 'https://note4all.tistory.com'
 /** SPDX identifier — matches package.json / LICENSE. */
 export const APP_LICENSE = 'AGPL-3.0-only'
-/** Canonical source — GitHub is a read-only mirror. */
-export const APP_SOURCE_URL = 'https://gitlab.aigov.go.kr/soonpyo/neo-desktop-calendar'
+/** Canonical source repository. */
+export const APP_SOURCE_URL = 'https://github.com/soonpyopark/Neo-Desktop-Calendar'
 
 export const DEFAULT_ADMIN_ID = 'admin'
 export const DEFAULT_ADMIN_PW = 'admin1234'

@@ -16,10 +16,9 @@ Lightweight Electron desktop wallpaper calendar with dynamic click-through.
 
 ## Repository
 
-- **메인:** [gitlab.aigov.go.kr/soonpyo/neo-desktop-calendar](https://gitlab.aigov.go.kr/soonpyo/neo-desktop-calendar)
-- **미러:** [github.com/soonpyopark/Neo-Desktop-Calendar](https://github.com/soonpyopark/Neo-Desktop-Calendar)
+- **메인:** [github.com/soonpyopark/Neo-Desktop-Calendar](https://github.com/soonpyopark/Neo-Desktop-Calendar)
 
-`origin`은 GitLab입니다. `git push`하면 GitLab과 GitHub에 함께 올라갑니다.
+`origin`은 GitHub입니다.
 
 ## License
 

@@ -7,7 +7,7 @@
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
-    "url": "https://gitlab.aigov.go.kr/soonpyo/neo-desktop-calendar.git"
+    "url": "https://github.com/soonpyopark/Neo-Desktop-Calendar.git"
   },
   "scripts": {
     "dev": "electron-vite dev",

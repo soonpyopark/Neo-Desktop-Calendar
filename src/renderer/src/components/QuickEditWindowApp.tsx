@@ -17,6 +17,7 @@ import {
 } from '../../../shared/mdcExport/eventOccurrences.js'
 import {
   buildRecurringCompletePayload,
+  closePanelsAfterEventDelete,
   openRecurrenceCompletePanel,
   openRecurrenceDeletePanel
 } from '../lib/recurrenceComplete'
@@ -297,7 +298,8 @@ export function QuickEditWindowApp(): ReactElement | null {
       try {
         if (!isRecurringEvent(master)) {
           await removeEvent(master.id)
-          window.neoCalendar.closeQuickEditWindow?.()
+          // Keep quickEdit open so more events can be deleted from the list.
+          closePanelsAfterEventDelete()
           return
         }
         const occurrenceDate =
@@ -373,7 +375,8 @@ export function QuickEditWindowApp(): ReactElement | null {
           scope,
           store.events
         )
-        window.neoCalendar.closeQuickEditWindow?.()
+        // Keep quickEdit open so more events can be deleted from the list.
+        closePanelsAfterEventDelete()
       }
     } catch (error) {
       await alert(error instanceof Error ? error.message : '반복 일정 처리에 실패했습니다.')
