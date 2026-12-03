@@ -57,19 +57,28 @@ function listReleaseFiles() {
 }
 
 /**
+ * Pick the artifact of THIS build. release/ keeps older builds, so a plain
+ * "first match" (alphabetical) returned the oldest DMG/zip and msi/ got stale
+ * content under the new stamp. Prefer names carrying the current stamp, then
+ * the most recently written file.
  * @param {string[]} names
  * @param {RegExp} ext
+ * @param {string} stamp
  */
-function pickArtifact(names, ext) {
+function pickArtifact(names, ext, stamp) {
   const matched = names.filter((name) => ext.test(name))
   if (matched.length === 0) return null
-  const prefer = (re) => matched.find((name) => re.test(name))
+  const mtime = (name) => fs.statSync(path.join(RELEASE_DIR, name)).mtimeMs
+  const newestFirst = (list) => [...list].sort((a, b) => mtime(b) - mtime(a))
+  const stamped = matched.filter((name) => name.includes(`_${stamp}_`))
+  const pool = stamped.length > 0 ? stamped : newestFirst(matched)
+  const prefer = (re) => pool.find((name) => re.test(name))
   return (
     prefer(/_macOS\./i)
     || prefer(/universal/i)
     || prefer(/arm64/i)
     || prefer(/x64/i)
-    || matched[0]
+    || pool[0]
   )
 }
 
@@ -112,8 +121,8 @@ function main() {
   run('npx electron-builder --mac dmg zip', { env })
 
   const files = listReleaseFiles()
-  const dmgName = pickArtifact(files, /\.dmg$/i)
-  const zipName = pickArtifact(files, /\.zip$/i)
+  const dmgName = pickArtifact(files, /\.dmg$/i, stamp)
+  const zipName = pickArtifact(files, /\.zip$/i, stamp)
   if (!dmgName || !zipName) {
     throw new Error(
       `macOS 산출물을 찾지 못했습니다 (dmg=${dmgName ?? '없음'}, zip=${zipName ?? '없음'}). release/ 를 확인하세요.`

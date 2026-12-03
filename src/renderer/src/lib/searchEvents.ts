@@ -92,7 +92,11 @@ export function searchCalendarEvents(options: {
   const tags = options.tags ?? []
   const range = normalizeSearchRange(options.rangeStart, options.rangeEnd)
   const calendarById = new Map((options.calendars ?? []).map((calendar) => [calendar.id, calendar]))
-  const expanded = expandEventsForRange(options.events ?? [], range.start, range.end) as CalendarEvent[]
+  // Calendars hidden with the eye toggle are out of search too (same as the grid).
+  const searchable = (options.events ?? []).filter(
+    (event) => calendarById.get(event.calendarId)?.visible !== false
+  )
+  const expanded = expandEventsForRange(searchable, range.start, range.end) as CalendarEvent[]
 
   return expanded
     .filter((event) =>
