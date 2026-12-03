@@ -81,7 +81,14 @@ export function FooterHelpPanel({
     <div
       className={isFloating ? 'h-full w-full' : 'interaction-ui fixed inset-0 z-[55]'}
       role="presentation"
-      onClick={isFloating ? undefined : onClose}
+      // Close only when the press starts on the backdrop (not after a drag that ends here).
+      onMouseDown={
+        isFloating
+          ? undefined
+          : (event) => {
+              if (event.target === event.currentTarget) onClose()
+            }
+      }
     >
       <div
         className={

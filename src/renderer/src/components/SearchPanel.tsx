@@ -454,7 +454,15 @@ export function SearchPanel({
     <div
       className={isFloating ? 'h-full w-full' : 'interaction-ui fixed inset-0 z-[55]'}
       role="presentation"
-      onClick={isFloating ? undefined : onClose}
+      // Close only when the press starts on the dimmed backdrop. onClick would also
+      // fire after a text-selection drag that began in the query input and ended outside.
+      onMouseDown={
+        isFloating
+          ? undefined
+          : (event) => {
+              if (event.target === event.currentTarget) onClose()
+            }
+      }
     >
       <div
         className={

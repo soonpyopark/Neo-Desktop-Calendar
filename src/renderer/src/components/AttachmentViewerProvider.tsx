@@ -155,6 +155,7 @@ export function AttachmentImageViewer({
         isFloating ? 'h-full w-full flex-1' : 'h-full w-full max-h-full max-w-full'
       )}
       onClick={isFloating ? undefined : (event) => event.stopPropagation()}
+      onMouseDown={isFloating ? undefined : (event) => event.stopPropagation()}
       role="dialog"
       aria-modal="true"
       aria-label={state.name}
@@ -283,7 +284,9 @@ export function AttachmentImageViewer({
   return (
     <InteractionUI
       className="attachment-viewer-root fixed inset-0 z-[110] flex items-center justify-center bg-black/35 p-4"
-      onClick={onClose}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
       role="presentation"
     >
       <div className="pointer-events-none absolute inset-0" aria-hidden />

@@ -1304,7 +1304,14 @@ export function SettingsPanel({
     <div
       className={isFloating ? 'h-full w-full' : 'interaction-ui settings-panel-overlay'}
       role="presentation"
-      onClick={isFloating ? undefined : requestClose}
+      // Close only when the press starts on the backdrop (not after a drag that ends here).
+      onMouseDown={
+        isFloating
+          ? undefined
+          : (event) => {
+              if (event.target === event.currentTarget) requestClose(event)
+            }
+      }
     >
       <div
         ref={overlayRef}
