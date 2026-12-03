@@ -1,5 +1,5 @@
 /** Continues the My Desktop Calendar line (dev 1.1.x) rather than restarting at 1.0. */
-export const APP_VERSION = '1.2.3'
+export const APP_VERSION = '1.2.3.8'
 /**
  * 패키지 빌드 스탬프 (YYMMDD_HHMMSS) — MSI·포터블·macOS 파일명 접미와 동일.
  * `build:release` / `build:msi` / `build:portable` / `build:dist:mac`이 갱신한다.
