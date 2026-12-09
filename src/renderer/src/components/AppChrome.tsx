@@ -1,6 +1,6 @@
 import { useRef, type ReactElement, type Ref } from 'react'
 import { InteractionUI } from './InteractionUI'
-import { APP_NAME, APP_VERSION } from '../../../shared/constants'
+import { APP_NAME, APP_TITLE, APP_VERSION } from '../../../shared/constants'
 import { actionBtnBase } from '../lib/headerButtonClasses'
 import type { HeaderTitleOptions } from '../../../shared/calendarTypes'
 import { normalizeHeaderTitle } from '../../../shared/headerTitle'
@@ -78,26 +78,25 @@ export function AppChrome({
       data-shell-chrome="header-actions"
     >
       <div className="relative z-10 flex min-w-0 shrink-0 items-center gap-2.5 whitespace-nowrap app-chrome-drag">
-        <div className="flex items-baseline gap-2">
-          <InteractionUI
-            as="button"
-            className={cn(
-              'app-chrome-no-drag whitespace-nowrap border-0 bg-transparent p-0 text-[22px] tracking-tight text-gcal-muted transition-colors hover:text-gcal-blue',
-              !loggedIn && 'cursor-not-allowed opacity-40 hover:text-gcal-muted'
-            )}
-            captureOnHover={captureOnHover}
-            data-toolbar-action={CHROME_TOOLBAR_ACTIONS.reload}
-            title={loggedIn ? '클릭하여 새로고침' : '로그인 후 사용할 수 있습니다'}
-            aria-label="새로고침"
-            onClick={(event) => {
-              event.preventDefault()
-              runReload()
-            }}
-          >
-            {APP_NAME}
-          </InteractionUI>
-          <span className="shrink-0 text-xs font-medium text-gcal-muted/80">v{APP_VERSION}</span>
-        </div>
+        <InteractionUI
+          as="button"
+          type="button"
+          className={cn(
+            'app-chrome-no-drag flex items-baseline gap-1.5 whitespace-nowrap border-0 bg-transparent p-0 text-[22px] tracking-tight text-gcal-muted transition-colors hover:text-gcal-blue',
+            !loggedIn && 'cursor-not-allowed opacity-40 hover:text-gcal-muted'
+          )}
+          captureOnHover={captureOnHover}
+          data-toolbar-action={CHROME_TOOLBAR_ACTIONS.reload}
+          title={loggedIn ? '클릭하여 새로고침' : '로그인 후 사용할 수 있습니다'}
+          aria-label={`${APP_TITLE} — 새로고침`}
+          onClick={(event) => {
+            event.preventDefault()
+            runReload()
+          }}
+        >
+          <span>{APP_NAME}</span>{' '}
+          <span className="shrink-0 text-xs font-medium tabular-nums">v{APP_VERSION}</span>
+        </InteractionUI>
       </div>
 
       {/* True horizontal center of the full header (not the leftover flex gap). */}
