@@ -111,12 +111,22 @@ export type LoginResult =
   | { ok: true; user: AuthUser }
   | { ok: false; error: string; locked?: boolean; retryAfterSec?: number }
 
+export type DesktopEmbedIssue =
+  | 'explorer-not-ready'
+  | 'host-unavailable'
+  | 'parent-rejected'
+  | 'placement-failed'
+  | 'connection-lost'
+  | 'mouse-hook-unavailable'
+
 export type ModeStatus = {
   mode: LaunchMode
   embedded: boolean
   bounds: WidgetBounds
   /** False while mode buttons are gated (cursor still on header after a switch). */
   switchReady: boolean
+  /** While this is set, the actual mode is window; the saved preference is still desktop. */
+  desktopRecovery?: { issue: DesktopEmbedIssue; retrying: boolean }
 }
 
 export type ClientHitRect = {
@@ -145,6 +155,7 @@ export const PERIOD_TOOLBAR_ACTIONS = {
   dayListPreview: 'day-list-preview',
   toggleEvents: 'toggle-events',
   toggleCompleted: 'toggle-completed',
+  toggleDisplayOptions: 'toggle-display-options',
   densityDown: 'density-down',
   densityUp: 'density-up',
   letterSpacingDown: 'letter-spacing-down',
@@ -283,6 +294,9 @@ export type OpenDayQuickEditPayload = {
 
 export type FocusDayCellPayload = {
   dateKey: string
+  /** Present on a WorkerW single press; the renderer checks the exact visible cell. */
+  clientX?: number
+  clientY?: number
 }
 
 export type DayDblClickLogPayload = {

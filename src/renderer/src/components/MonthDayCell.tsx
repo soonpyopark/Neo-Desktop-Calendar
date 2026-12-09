@@ -48,6 +48,7 @@ export type MonthDayCellProps = {
   desktopEmbedded?: boolean
   themeEpoch?: number
   onLoginRequired?: () => void
+  onSelectDay: (dateKey: string) => void
   onDayQuickEdit: (date: Date, anchorRect: DOMRect) => void
 }
 
@@ -55,7 +56,7 @@ function cn(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ')
 }
 
-/** Month/week day cell — focus only with dblclick quick edit (all modes). */
+/** Month/week day cell — select on click, open quick edit on double-click. */
 export function MonthDayCell({
   cell,
   segments,
@@ -73,6 +74,7 @@ export function MonthDayCell({
   desktopEmbedded = false,
   themeEpoch = 0,
   onLoginRequired,
+  onSelectDay,
   onDayQuickEdit
 }: MonthDayCellProps): ReactElement {
   const interactive = canEdit
@@ -146,7 +148,16 @@ export function MonthDayCell({
       )}
       style={cellStyle}
       data-date-key={dayKey}
-      onClick={interactive ? undefined : () => onLoginRequired?.()}
+      aria-current={cell.inMonth && cell.isToday ? 'date' : undefined}
+      onClick={(event) => {
+        if (!interactive) {
+          onLoginRequired?.()
+          return
+        }
+        if (!cell.inMonth || desktopEmbedded) return
+        if ((event.target as Element | null)?.closest?.('.event-bar, .event-more')) return
+        onSelectDay(dayKey)
+      }}
       onDoubleClick={desktopEmbedded ? undefined : handleCellDoubleClick}
     >
       <DayNumber

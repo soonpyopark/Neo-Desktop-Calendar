@@ -1,6 +1,6 @@
 import { BrowserWindow } from 'electron'
 import { DEFAULT_WIDGET_BOUNDS, MIN_WIDGET_HEIGHT, MIN_WIDGET_WIDTH } from '../shared/constants'
-import type { LaunchMode, ModeStatus, WidgetBounds, WidgetDisplayPlacement } from '../shared/ipc'
+import type { DesktopEmbedIssue, LaunchMode, ModeStatus, WidgetBounds, WidgetDisplayPlacement } from '../shared/ipc'
 import type { SettingsStore } from './settingsStore'
 import {
   attachedDisplayCount,
@@ -13,17 +13,21 @@ import {
 } from './displayGeometry'
 import {
   clearWallpaperPin,
+  getDesktopShellIdentity,
+  getWorkerEmbedIssue,
   isExplorerDesktopReady,
   isWorkerEmbedded,
-  isWorkerWHostAvailable,
   setAsWallpaper
 } from './wallpaper'
+import { ensureGlobalMouseHook } from './globalMouseHook'
 import { focusWindowForTextInput } from './windowFocus'
 
 type DesktopModeOptions = {
   getWindow: () => BrowserWindow | null
   store: SettingsStore
   onModeChanged?: (status: ModeStatus) => void
+  canAutoRetry?: () => boolean
+  recreateRecoveryWindow?: () => void
 }
 
 /**
@@ -51,6 +55,13 @@ export class DesktopModeController {
   /** Idle/outside-click asked to embed, but the desktop host was not ready yet. */
   private pendingIdleEmbed = false
   private static readonly EMBED_WAIT_MS = 25_000
+  private static readonly RETRY_DELAYS_MS = [1_000, 2_500, 5_000, 10_000]
+  private recoveryIssue: DesktopEmbedIssue | null = null
+  private recoveryTimer: ReturnType<typeof setTimeout> | null = null
+  private recoveryAttempt = 0
+  private lastShellIdentity: string | null = null
+  private attaching = false
+  private trayHidden = false
   private inputLockedUntil = 0
   private inputUnlockTimer: ReturnType<typeof setTimeout> | null = null
   /**
@@ -66,11 +77,15 @@ export class DesktopModeController {
   private readonly getWindow: () => BrowserWindow | null
   private readonly store: SettingsStore
   private readonly onModeChanged?: (status: ModeStatus) => void
+  private readonly canAutoRetry?: () => boolean
+  private readonly recreateRecoveryWindow?: () => void
 
   constructor(options: DesktopModeOptions) {
     this.getWindow = options.getWindow
     this.store = options.store
     this.onModeChanged = options.onModeChanged
+    this.canAutoRetry = options.canAutoRetry
+    this.recreateRecoveryWindow = options.recreateRecoveryWindow
   }
 
   lockInput(ms: number): void {
@@ -211,18 +226,6 @@ export class DesktopModeController {
     }
   }
 
-  private applyFootprintToWindow(
-    bounds: WidgetBounds,
-    options: { reembed?: boolean } = {}
-  ): void {
-    const win = this.getWindow()
-    if (!win || win.isDestroyed()) return
-    win.setBounds(bounds)
-    if (options.reembed && this.mode === 'desktop' && !this.interactionSuspended) {
-      setAsWallpaper(win, bounds)
-    }
-  }
-
   getLaunchMode(): LaunchMode {
     return this.mode
   }
@@ -240,8 +243,162 @@ export class DesktopModeController {
       mode: this.mode,
       embedded: this.isWorkerEmbedded(),
       bounds: this.lockedBounds ?? this.store.getWidgetBounds(),
-      switchReady: this.modeSwitchAllowed
+      switchReady: this.modeSwitchAllowed,
+      ...(this.recoveryIssue && {
+        desktopRecovery: { issue: this.recoveryIssue, retrying: this.recoveryTimer !== null }
+      })
     }
+  }
+
+  setTrayHidden(hidden: boolean): void {
+    this.trayHidden = hidden
+  }
+
+  private stopRecoveryRetries(): void {
+    if (this.recoveryTimer) clearTimeout(this.recoveryTimer)
+    this.recoveryTimer = null
+    this.recoveryAttempt = 0
+  }
+
+  private scheduleRecoveryRetry(): void {
+    if (!this.recoveryIssue || this.recoveryTimer) return
+    const delay = DesktopModeController.RETRY_DELAYS_MS[this.recoveryAttempt]
+    if (delay === undefined) return
+    this.recoveryTimer = setTimeout(() => {
+      this.recoveryTimer = null
+      if (!this.recoveryIssue) return
+      this.recoveryAttempt += 1
+      const win = this.getWindow()
+      // Do not steal input or re-open a window the user hid/minimized while waiting.
+      if (
+        !this.trayHidden && win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() &&
+        !win.isFocused() && this.canAutoRetry?.() !== false
+      ) {
+        this.tryEmbed(win, this.resolveFootprint().bounds, 'auto-retry')
+      } else {
+        this.scheduleRecoveryRetry()
+        this.onModeChanged?.(this.getStatus())
+      }
+    }, delay)
+  }
+
+  /** Explorer can replace WorkerW without a display/resume notification. */
+  checkDesktopShell(): void {
+    if (this.trayHidden || (this.mode !== 'desktop' && !this.recoveryIssue)) return
+    const identity = getDesktopShellIdentity()
+    const changed = identity !== this.lastShellIdentity
+    if (this.mode === 'desktop' && !this.interactionSuspended) {
+      const win = this.getWindow()
+      const issue = getWorkerEmbedIssue(win)
+      if (issue || changed) {
+        this.lastShellIdentity = identity
+        this.enterRecoveryWindow(issue ?? 'connection-lost', this.getStatus().bounds)
+      }
+    } else {
+      this.lastShellIdentity = identity
+      if (changed && identity) this.nudgeRecovery()
+    }
+  }
+
+  private nudgeRecovery(): void {
+    if (!this.recoveryIssue || this.recoveryTimer) return
+    this.recoveryAttempt = 0
+    this.scheduleRecoveryRetry()
+    this.onModeChanged?.(this.getStatus())
+  }
+
+  private configureWindowChrome(win: BrowserWindow, bounds: WidgetBounds): void {
+    win.setSkipTaskbar(false)
+    win.setMinimumSize(MIN_WIDGET_WIDTH, MIN_WIDGET_HEIGHT)
+    win.setResizable(true)
+    win.setMovable(true)
+    win.setMinimizable(true)
+    win.setMaximizable(false)
+    win.setFullScreenable(false)
+    win.setHasShadow(true)
+    win.setOpacity(1)
+    win.setAlwaysOnTop(false)
+    win.setBounds(bounds)
+    win.setIgnoreMouseEvents(false)
+  }
+
+  showRecoveryWindow(win: BrowserWindow): void {
+    if (!this.recoveryIssue || win.isDestroyed()) return
+    this.configureWindowChrome(win, this.getStatus().bounds)
+    win.showInactive()
+    this.onModeChanged?.(this.getStatus())
+  }
+
+  private enterRecoveryWindow(issue: DesktopEmbedIssue, bounds: WidgetBounds): void {
+    const alreadyRecovering = this.recoveryIssue !== null
+    if (this.recoveryIssue !== issue) {
+      console.warn('[desktop] using a normal window; desktop preference retained', {
+        issue, bounds, attempt: this.recoveryAttempt
+      })
+    }
+    this.mode = 'window'
+    this.recoveryIssue = issue
+    this.interactionSuspended = false
+    this.pendingIdleEmbed = false
+    this.clearBootSettleTimers()
+    this.inputLockedUntil = 0
+    if (this.inputUnlockTimer) clearTimeout(this.inputUnlockTimer)
+    this.inputUnlockTimer = null
+    const win = this.getWindow()
+    if (win && !win.isDestroyed() && clearWallpaperPin(win, bounds)) {
+      if (!alreadyRecovering) this.configureWindowChrome(win, bounds)
+      if (!win.isVisible()) win.showInactive()
+    } else {
+      console.warn('[desktop] native HWND could not be recovered; recreating the calendar window')
+      this.recreateRecoveryWindow?.()
+    }
+    this.scheduleRecoveryRetry()
+    this.onModeChanged?.(this.getStatus())
+  }
+
+  private tryEmbed(win: BrowserWindow, bounds: WidgetBounds, reason: string): void {
+    const alreadyEmbedded = this.isWorkerEmbedded()
+    const fallbackBounds =
+      this.recoveryIssue ? normalizeBoundsToDisplay(win.getBounds()) : bounds
+    this.lastShellIdentity = getDesktopShellIdentity()
+    let issue: DesktopEmbedIssue | null
+    this.attaching = true
+    try {
+      issue = ensureGlobalMouseHook() ? setAsWallpaper(win, bounds) : 'mouse-hook-unavailable'
+    } finally {
+      this.attaching = false
+    }
+    if (issue) {
+      console.warn('[desktop] WorkerW attempt failed', { reason, issue, attempt: this.recoveryAttempt })
+      this.enterRecoveryWindow(issue, fallbackBounds)
+      return
+    }
+    this.lastShellIdentity = getDesktopShellIdentity()
+    this.mode = 'desktop'
+    this.recoveryIssue = null
+    this.stopRecoveryRetries()
+    this.clearBootSettleTimers()
+    this.pendingIdleEmbed = false
+    this.interactionSuspended = false
+    if (!alreadyEmbedded) {
+      win.setSkipTaskbar(true)
+      win.setResizable(false)
+      win.setMovable(false)
+      win.setMinimizable(false)
+      win.setMaximizable(false)
+      win.setHasShadow(false)
+      win.setIgnoreMouseEvents(true)
+      win.showInactive()
+      this.settleDesktopVisuals(win)
+      this.blurRendererChrome()
+    }
+    const postShowIssue = getWorkerEmbedIssue(win)
+    if (postShowIssue) {
+      this.enterRecoveryWindow(postShowIssue, fallbackBounds)
+      return
+    }
+    console.log('[desktop] verified under-icons', { reason, bounds })
+    this.onModeChanged?.(this.getStatus())
   }
 
   /** Temporary undock for header hover wake / text IME. */
@@ -251,8 +408,11 @@ export class DesktopModeController {
     if (!win || win.isDestroyed() || !this.lockedBounds) return
 
     const footprint = { ...this.lockedBounds }
+    if (!clearWallpaperPin(win, footprint)) {
+      this.enterRecoveryWindow('connection-lost', footprint)
+      return
+    }
     this.interactionSuspended = true
-    clearWallpaperPin(win, footprint)
     win.setSkipTaskbar(true)
     win.setResizable(false)
     win.setMovable(false)
@@ -296,7 +456,7 @@ export class DesktopModeController {
 
   /**
    * Auto-start often races Explorer and secondary GPUs. Do not SetParent until
-   * the preferred monitor is attached and WorkerW already exists (or we time out).
+   * the preferred monitor is attached and Explorer is ready (or we time out).
    */
   private shouldDeferWorkerWAttach(): boolean {
     if (process.platform !== 'win32') return false
@@ -307,16 +467,14 @@ export class DesktopModeController {
     if (preferred && !findDisplayForPlacement(preferred, this.lockedBounds)) {
       return true
     }
-    if (!isExplorerDesktopReady() || !isWorkerWHostAvailable()) {
-      return true
-    }
-    return false
+    return !isExplorerDesktopReady()
   }
 
   /** Embed unlocked desktop under icons (WorkerW). */
   resumeUnderIcons(): void {
     if (this.mode !== 'desktop' || !this.interactionSuspended) return
     const win = this.getWindow()
+    if (this.trayHidden) return
     if (!win || win.isDestroyed() || !this.lockedBounds) {
       this.interactionSuspended = false
       this.pendingIdleEmbed = false
@@ -328,40 +486,14 @@ export class DesktopModeController {
       this.pendingIdleEmbed = true
       console.log('[desktop] Deferring WorkerW attach — waiting for Explorer / preferred display', {
         explorerReady: isExplorerDesktopReady(),
-        workerW: isWorkerWHostAvailable(),
         displayId: this.preferredPlacement?.displayId,
         isPrimary: this.preferredPlacement?.isPrimary
       })
       return
     }
 
-    const { bounds: footprint, matchedPreferredDisplay } = this.resolveFootprint(this.lockedBounds)
-    win.setBounds(footprint)
-    setAsWallpaper(win, footprint)
-
-    if (process.platform === 'win32' && !isWorkerEmbedded()) {
-      const waited = this.desktopRestoreAt ? Date.now() - this.desktopRestoreAt : 0
-      if (waited < DesktopModeController.EMBED_WAIT_MS) {
-        this.pendingIdleEmbed = true
-        console.warn('[desktop] WorkerW attach missed — keep unlocked and retry')
-        return
-      }
-      console.warn('[desktop] WorkerW attach timed out — overlay fallback')
-    }
-
-    this.pendingIdleEmbed = false
-    this.clearBootSettleTimers()
-    this.interactionSuspended = false
-    win.setIgnoreMouseEvents(true)
-    win.showInactive()
-    this.settleDesktopVisuals(win)
-    console.log('[desktop] Resumed under-icons (principle #1)', {
-      footprint,
-      displayId: this.preferredPlacement?.displayId,
-      matchedPreferredDisplay,
-      workerEmbedded: isWorkerEmbedded()
-    })
-    this.onModeChanged?.(this.getStatus())
+    const { bounds } = this.resolveFootprint(this.lockedBounds)
+    this.tryEmbed(win, bounds, 'resume-under-icons')
   }
 
   /** IME/focus helper; undocks if still embedded unless `keepEmbedded`. */
@@ -494,6 +626,8 @@ export class DesktopModeController {
 
   /** Save mode + size/position for the next cold start (call on quit). */
   persistSession(): void {
+    // A temporary normal window must not replace the original desktop placement.
+    if (this.recoveryIssue) return
     const win = this.getWindow()
     let bounds: WidgetBounds
     if (this.mode === 'desktop') {
@@ -503,7 +637,11 @@ export class DesktopModeController {
     } else {
       bounds = this.lockedBounds ?? this.store.getWidgetBounds() ?? DEFAULT_WIDGET_BOUNDS
     }
-    this.commitFootprint(bounds, { persist: true })
+    const preferred = this.preferredPlacement ?? this.readStoredPlacement()
+    this.commitFootprint(bounds, {
+      persist: true,
+      updatePreferred: !preferred || Boolean(findDisplayForPlacement(preferred, bounds))
+    })
     console.log('[desktop] Persisted session on quit', {
       mode: this.mode,
       bounds: this.lockedBounds,
@@ -545,14 +683,22 @@ export class DesktopModeController {
 
   private applyDisplayTopology(reason: string): void {
     if (!this.preferredPlacement && !this.lockedBounds && !this.readStoredPlacement()) return
+    if (this.recoveryIssue) {
+      this.nudgeRecovery()
+      return
+    }
 
     const { bounds: next, matchedPreferredDisplay } = this.resolveFootprint(this.lockedBounds)
     const win = this.getWindow()
     if (!win || win.isDestroyed()) return
 
-    this.applyFootprintToWindow(next, {
-      reembed: this.mode === 'desktop' && !this.interactionSuspended
-    })
+    if (this.mode === 'desktop' && !this.interactionSuspended) {
+      if (this.trayHidden) return
+      this.tryEmbed(win, next, reason)
+      if (this.recoveryIssue) return
+    } else {
+      win.setBounds(next)
+    }
 
     if (matchedPreferredDisplay) {
       this.preferredPlacement = captureDisplayPlacement(next)
@@ -620,44 +766,27 @@ export class DesktopModeController {
       return this.getStatus()
     }
 
-    const sourceBounds =
-      options.bounds ??
-      (this.mode === 'window' ? win.getBounds() : null) ??
-      this.lockedBounds ??
-      this.store.getWidgetBounds() ??
-      win.getBounds()
-
-    this.mode = 'desktop'
-    this.interactionSuspended = false
-    this.pendingIdleEmbed = false
-    this.clearBootSettleTimers()
-    this.lockedBounds = this.commitFootprint(sourceBounds, { persist: options.persist !== false })
+    const retry = this.recoveryIssue !== null
+    this.stopRecoveryRetries()
+    let bounds: WidgetBounds
+    if (retry) {
+      bounds = this.resolveFootprint().bounds
+    } else {
+      bounds = normalizeBoundsToDisplay(options.bounds ?? win.getBounds())
+      this.lockedBounds = bounds
+      this.preferredPlacement = captureDisplayPlacement(bounds)
+      if (options.persist !== false) {
+        this.store.setWidget({
+          launchMode: 'desktop',
+          bounds,
+          displayPlacement: this.preferredPlacement
+        })
+      }
+    }
     this.armModeSwitchGate(250)
-    this.lockInput(200)
-
-    win.setSkipTaskbar(true)
-    win.setResizable(false)
-    win.setMovable(false)
-    win.setMinimizable(false)
-    win.setMaximizable(false)
-    win.setAlwaysOnTop(false)
-    win.setHasShadow(false)
-    win.setBounds(this.lockedBounds)
-    setAsWallpaper(win, this.lockedBounds)
-    win.setIgnoreMouseEvents(true)
-    if (!win.isVisible()) win.showInactive()
-    else win.showInactive()
-    this.settleDesktopVisuals(win)
-    this.blurRendererChrome()
-
-    console.log('[desktop] Desktop mode (under-icons)', {
-      bounds: this.lockedBounds,
-      displayId: this.preferredPlacement?.displayId,
-      workerEmbedded: isWorkerEmbedded()
-    })
-    const status = this.getStatus()
-    this.onModeChanged?.(status)
-    return status
+    this.tryEmbed(win, bounds, retry ? 'manual-retry' : 'manual-enter')
+    if (this.isWorkerEmbedded()) this.lockInput(200)
+    return this.getStatus()
   }
 
   enterWindow(
@@ -666,7 +795,7 @@ export class DesktopModeController {
     const win = this.getWindow()
     if (!win) return this.getStatus()
 
-    if (!options.fromRestore && this.mode === 'window') {
+    if (!options.fromRestore && this.mode === 'window' && !this.recoveryIssue) {
       win.show()
       win.focus()
       win.moveTop()
@@ -678,6 +807,9 @@ export class DesktopModeController {
       return this.getStatus()
     }
 
+    const recoveryBounds = this.recoveryIssue ? win.getBounds() : null
+    this.recoveryIssue = null
+    this.stopRecoveryRetries()
     this.mode = 'window'
     this.interactionSuspended = false
     this.pendingIdleEmbed = false
@@ -691,24 +823,14 @@ export class DesktopModeController {
     const { bounds, matchedPreferredDisplay } = this.resolveFootprint(
       this.lockedBounds ?? this.store.getWidgetBounds() ?? win.getBounds() ?? DEFAULT_WIDGET_BOUNDS
     )
-    this.lockedBounds = this.commitFootprint(bounds, {
+    this.lockedBounds = this.commitFootprint(recoveryBounds ?? bounds, {
       persist: options.persist !== false,
       // Cold-start restore may land on a temporary host — keep preferred monitor id.
       updatePreferred: !options.fromRestore || matchedPreferredDisplay || !this.preferredPlacement
     })
 
     clearWallpaperPin(win, this.lockedBounds)
-    win.setSkipTaskbar(false)
-    win.setMinimumSize(MIN_WIDGET_WIDTH, MIN_WIDGET_HEIGHT)
-    win.setResizable(true)
-    win.setMovable(true)
-    win.setMinimizable(true)
-    // Custom edge grips only — OS maximize blanks the transparent shell for a frame.
-    win.setMaximizable(false)
-    win.setFullScreenable(false)
-    win.setHasShadow(true)
-    win.setOpacity(1)
-    win.setBounds(this.lockedBounds)
+    this.configureWindowChrome(win, this.lockedBounds)
     win.setAlwaysOnTop(true, 'floating')
     win.setIgnoreMouseEvents(false)
     win.show()
@@ -728,7 +850,7 @@ export class DesktopModeController {
 
   persistWindowBounds(): void {
     const win = this.getWindow()
-    if (!win) return
+    if (!win || this.recoveryIssue || this.attaching) return
     this.commitFootprint(win.getBounds(), { persist: true })
   }
 
@@ -747,7 +869,9 @@ export class DesktopModeController {
     if (!win || this.mode !== 'window') {
       return this.getWindowBounds()
     }
-    const next = this.commitFootprint(bounds, { persist: true })
+    const next = this.recoveryIssue
+      ? normalizeBoundsToDisplay(bounds)
+      : this.commitFootprint(bounds, { persist: true })
     win.setBounds(next)
     return next
   }

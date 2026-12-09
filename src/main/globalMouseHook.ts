@@ -12,6 +12,7 @@ export type MouseDownListener = (pt: ScreenPoint, button: MouseButton) => void
 
 let hook: unknown = null
 let hookProc: unknown = null
+let installHook: (() => unknown) | undefined
 let CallNextHookEx: (
   h: unknown,
   code: number,
@@ -21,9 +22,7 @@ let CallNextHookEx: (
 let UnhookWindowsHookEx: (h: unknown) => number
 const listeners = new Set<MouseDownListener>()
 
-function ensureHook(): void {
-  if (hook || process.platform !== 'win32') return
-
+function bindHook(): void {
   const user32 = koffi.load('user32.dll')
   const kernel32 = koffi.load('kernel32.dll')
   CallNextHookEx = user32.func('CallNextHookEx', 'intptr', [
@@ -79,17 +78,28 @@ function ensureHook(): void {
     koffi.pointer(LowLevelMouseProc)
   )
 
-  hook = SetWindowsHookExW(WH_MOUSE_LL, hookProc, GetModuleHandleW(null), 0)
-  if (!hook) {
-    console.error('[global-mouse] SetWindowsHookExW(WH_MOUSE_LL) failed')
+  installHook = () => SetWindowsHookExW(WH_MOUSE_LL, hookProc, GetModuleHandleW(null), 0)
+}
+
+/** Failed installation is recoverable; subscribers remain registered for the next attempt. */
+export function ensureGlobalMouseHook(): boolean {
+  if (hook) return true
+  if (process.platform !== 'win32') return false
+  try {
+    if (!installHook) bindHook()
+    hook = installHook?.() ?? null
+    if (!hook) console.warn('[desktop-input] SetWindowsHookExW(WH_MOUSE_LL) failed')
+  } catch (error) {
+    console.warn('[desktop-input] could not initialize mouse hook', error)
   }
+  return Boolean(hook)
 }
 
 /** Subscribe to global mouse-button-down events (DIP screen coords). */
 export function subscribeGlobalMouseDown(listener: MouseDownListener): () => void {
   if (process.platform !== 'win32') return () => undefined
-  ensureHook()
   listeners.add(listener)
+  ensureGlobalMouseHook()
   return () => {
     listeners.delete(listener)
     if (listeners.size === 0 && hook) {

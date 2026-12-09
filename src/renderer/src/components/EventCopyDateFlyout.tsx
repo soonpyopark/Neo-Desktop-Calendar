@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -8,7 +9,7 @@ import {
   type RefObject
 } from 'react'
 import { createPortal } from 'react-dom'
-import { clampFixedPosition } from '../lib/popoverPosition'
+import { clampFixedPosition, getShellContentBounds } from '../lib/popoverPosition'
 import { setIgnoreMouseEvents } from '../lib/mouseBridge'
 import { blockPanelOutsideClose } from '../lib/recurrenceComplete'
 import { shiftDateKey } from '../lib/shiftEventDates'
@@ -16,10 +17,12 @@ import DateInput from './DateInput'
 import { InteractionUI } from './InteractionUI'
 
 const FLYOUT_WIDTH = 280
-const FLYOUT_HEIGHT = 120
+const FLYOUT_PADDING = 5
+const ANCHOR_GAP = 6
 
 export type EventCopyDateFlyoutProps = {
   open: boolean
+  eventTitle: string
   /** Default target date (usually occurrence + 1 day). */
   defaultDate: string
   anchorRef: RefObject<HTMLElement | null>
@@ -34,6 +37,7 @@ export type EventCopyDateFlyoutProps = {
 /** Small date picker to copy or move an event onto another day. */
 export function EventCopyDateFlyout({
   open,
+  eventTitle,
   defaultDate,
   anchorRef,
   busy = false,
@@ -43,6 +47,7 @@ export function EventCopyDateFlyout({
   onMove
 }: EventCopyDateFlyoutProps): ReactElement | null {
   const panelRef = useRef<HTMLDivElement>(null)
+  const subjectId = useId()
   const [date, setDate] = useState(defaultDate)
   const [style, setStyle] = useState<CSSProperties | null>(null)
 
@@ -56,23 +61,43 @@ export function EventCopyDateFlyout({
       setStyle(null)
       return
     }
-    const anchor = anchorRef.current?.getBoundingClientRect()
-    const left = anchor ? anchor.left : 12
-    const top = anchor ? anchor.bottom + 6 : 12
-    const clamped = clampFixedPosition({
-      left,
-      top,
-      width: FLYOUT_WIDTH,
-      height: FLYOUT_HEIGHT,
-      padding: 5
-    })
-    setStyle({
-      position: 'fixed',
-      left: clamped.left,
-      top: clamped.top,
-      width: clamped.width,
-      zIndex: 120
-    })
+    const panel = panelRef.current
+    if (!panel) return
+    const place = (): void => {
+      const bounds = getShellContentBounds()
+      const anchor = anchorRef.current?.getBoundingClientRect()
+      const height = panel.scrollHeight + (panel.offsetHeight - panel.clientHeight)
+      const below = (anchor?.bottom ?? bounds.top) + ANCHOR_GAP
+      const top =
+        anchor && below + height > bounds.top + bounds.height - FLYOUT_PADDING
+          ? anchor.top - ANCHOR_GAP - height
+          : below
+      const clamped = clampFixedPosition({
+        left: anchor?.left ?? bounds.left,
+        top,
+        width: FLYOUT_WIDTH,
+        height,
+        padding: FLYOUT_PADDING
+      })
+      setStyle({
+        position: 'fixed',
+        left: clamped.left,
+        top: clamped.top,
+        width: clamped.width,
+        maxHeight: Math.max(0, bounds.height - FLYOUT_PADDING * 2),
+        zIndex: 120
+      })
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(panel)
+    const shell = panel.closest('.neo-cal-shell') ?? document.querySelector('.neo-cal-shell')
+    if (shell) observer.observe(shell)
+    window.addEventListener('resize', place)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', place)
+    }
   }, [open, anchorRef])
 
   // Native <input type="date"> showPicker() paints outside the floating panel
@@ -114,25 +139,30 @@ export function EventCopyDateFlyout({
     }
   }, [open, onClose, anchorRef])
 
-  if (!open || !style) return null
+  if (!open) return null
 
   const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(date)
   const canAct = !busy && dateOk
+  const subject = eventTitle.trim() || '제목 없음'
 
   return createPortal(
     <InteractionUI
       ref={panelRef}
       className="event-copy-date-flyout interaction-ui"
-      style={style}
+      style={style ?? { position: 'fixed', visibility: 'hidden', width: FLYOUT_WIDTH }}
       role="dialog"
       aria-label="다른 날짜로 복사 또는 이동"
+      aria-describedby={subjectId}
       onMouseDown={(event) => {
         event.stopPropagation()
         setIgnoreMouseEvents(false)
       }}
       onClick={(event) => event.stopPropagation()}
     >
-      <p className="event-copy-date-flyout-title">복사·이동할 날짜</p>
+      <div>
+        <p className="event-copy-date-flyout-title">복사·이동할 날짜</p>
+        <p id={subjectId} className="event-copy-date-flyout-subject" title={subject}>{subject}</p>
+      </div>
       <DateInput
         value={date}
         onChange={setDate}

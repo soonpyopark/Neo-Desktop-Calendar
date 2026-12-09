@@ -1344,6 +1344,7 @@ export function EventEditor({
       {canShiftOrCopy ? (
         <EventCopyDateFlyout
           open={copyFlyoutOpen}
+          eventTitle={event?.title ?? ''}
           defaultDate={shiftDateKey(startDate || event?.startDate || toDateKey(new Date()), 1)}
           anchorRef={copyTriggerRef}
           busy={copyBusy || shiftBusy}

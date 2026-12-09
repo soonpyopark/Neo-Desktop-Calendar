@@ -120,6 +120,7 @@ export function createAppTray(options: {
 
   const showFromTray = (): void => {
     // Explicit "창 모드" command changes and persists the launch mode.
+    options.desktopMode.setTrayHidden(false)
     options.desktopMode.enterWindow({ force: true })
     const win = options.getWindow()
     if (!win || win.isDestroyed()) return
@@ -133,6 +134,7 @@ export function createAppTray(options: {
   const bringToFront = (): void => {
     // Preserve the current launch mode:
     // desktop → temporary unlock, window → raise the normal window.
+    options.desktopMode.setTrayHidden(false)
     if (options.desktopMode.getLaunchMode() === 'desktop') {
       options.desktopMode.suspendForInteraction()
     }
@@ -155,6 +157,7 @@ export function createAppTray(options: {
   const hideToTray = (): void => {
     const win = options.getWindow()
     if (!win || win.isDestroyed()) return
+    options.desktopMode.setTrayHidden(true)
     win.hide()
     maybeShowCloseToTrayTip()
   }
@@ -289,7 +292,7 @@ export function createAppTray(options: {
   }
 
   const rebuild = (): void => {
-    const mode = options.desktopMode.getLaunchMode()
+    const { mode, embedded, desktopRecovery } = options.desktopMode.getStatus()
     const web = options.webServer
     const running = Boolean(web?.isRunning)
     // MDC RefreshTrayServerMenu: Local ↔ Web mutually exclusive; active mode checked.
@@ -342,10 +345,18 @@ export function createAppTray(options: {
       ...(process.platform === 'win32'
         ? [
             {
-              label: mode === 'desktop' ? '✓ 바탕화면 모드' : '바탕화면 모드',
+              label: desktopRecovery
+                ? '바탕화면에 다시 고정'
+                : embedded
+                  ? '✓ 바탕화면 모드'
+                  : mode === 'desktop'
+                    ? '바탕화면 모드 (고정 대기 중)'
+                    : '바탕화면 모드',
               click: () => {
                 if (options.desktopMode.getLaunchMode() === 'desktop') return
+                options.desktopMode.setTrayHidden(false)
                 const win = options.getWindow()
+                if (win?.isMinimized()) win.restore()
                 if (win && !win.isVisible()) win.showInactive()
                 options.desktopMode.enterDesktop({
                   intentional: true,
@@ -356,7 +367,7 @@ export function createAppTray(options: {
               }
             } as Electron.MenuItemConstructorOptions,
             {
-              label: mode === 'window' ? '✓ 창 모드 (Unlock)' : '창 모드 (Unlock)',
+              label: mode === 'window' && !desktopRecovery ? '✓ 창 모드' : '창 모드 유지',
               click: () => showFromTray()
             } as Electron.MenuItemConstructorOptions
           ]

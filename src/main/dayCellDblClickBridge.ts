@@ -25,6 +25,8 @@ type BridgeOptions = {
   getZones: () => DayCellClientZone[]
   /** Shell chrome rects (header, footer, etc.) — clicks here must not open day quick edit. */
   getExcludeZones?: () => Array<Pick<WidgetBounds, 'x' | 'y' | 'width' | 'height'>>
+  /** First direct press on a candidate day. Does not consume the OS click. */
+  onSelectDay?: (payload: { dateKey: string; clientX: number; clientY: number }) => void
   /** Called once a full double-click is confirmed on a day header zone. */
   onQuickEditClick: (payload: { dateKey: string; clientX: number; clientY: number }) => void
   /** Dev-only: mirror main-process logs into renderer DevTools. */
@@ -129,7 +131,8 @@ export class DayCellDblClickBridge {
     const dblWindow = this.GetDoubleClickTime() || DEFAULT_DBLCLICK_MS
     const prev = this.lastPress
 
-    let hit = this.hitDayCell(pt, origin, zones)
+    const directHit = this.hitDayCell(pt, origin, zones)
+    let hit = directHit
 
     if (
       !hit &&
@@ -170,6 +173,7 @@ export class DayCellDblClickBridge {
     }
 
     this.lastPress = { dateKey: hit.dateKey, at: now, x: pt.x, y: pt.y }
+    if (directHit) this.options.onSelectDay?.(directHit)
     this.debug('[day-dblclick] first click recorded', {
       dateKey: hit.dateKey,
       dblWindowMs: dblWindow

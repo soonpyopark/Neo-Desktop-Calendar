@@ -1101,8 +1101,8 @@ export function DayQuickEditPopover({
               type="button"
               className={`day-quick-edit-color-trigger${displayDayColor ? ' has-color' : ''}`}
               style={displayDayColor ? { backgroundColor: displayDayColor } : undefined}
-              title="날짜 칸 테두리 색상"
-              aria-label="날짜 칸 테두리 색상"
+              title="날짜 칸 상단 색상"
+              aria-label="날짜 칸 상단 색상"
               aria-expanded={paletteOpen}
               disabled={!canEdit}
               onClick={(e) => {
@@ -1164,7 +1164,7 @@ export function DayQuickEditPopover({
                 selectedEvent?.calendarId !== HOLIDAYS_KR_CALENDAR_ID &&
                 selectedIndex >= 0
               return (
-                <>
+                <div className="day-quick-edit-action-group" role="group" aria-label="일정 순서 조정">
                   <button
                     type="button"
                     className="day-quick-edit-edit"
@@ -1197,9 +1197,10 @@ export function DayQuickEditPopover({
                       <path fill="currentColor" d="M12 18.5 4 6h16z" />
                     </svg>
                   </button>
-                </>
+                </div>
               )
             })()}
+            <div className="day-quick-edit-action-group" role="group" aria-label="날짜 변경 및 삭제">
             {[-1, 1].map((deltaDays) => {
               const label = deltaDays < 0 ? '-1D' : '+1D'
               const disabled =
@@ -1286,12 +1287,14 @@ export function DayQuickEditPopover({
                 </svg>
               </button>
             ) : null}
+            </div>
           </div>
         </footer>
       </InteractionUI>
 
       <EventCopyDateFlyout
-        open={copyFlyoutOpen}
+        open={copyFlyoutOpen && Boolean(selectedEvent)}
+        eventTitle={selectedEvent?.title ?? ''}
         defaultDate={shiftDateKey(dateKey, 1)}
         anchorRef={copyTriggerRef}
         busy={copyBusy}

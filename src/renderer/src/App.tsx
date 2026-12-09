@@ -18,6 +18,7 @@ export default function App(): ReactElement {
   /** True only while WorkerW-embedded (not while temporarily undocked). */
   const [embedded, setEmbedded] = useState(false)
   const [switchReady, setSwitchReady] = useState(true)
+  const [desktopRecovery, setDesktopRecovery] = useState<ModeStatus['desktopRecovery']>()
   const [user, setUser] = useState<AuthUser | null>(null)
   const [authReady, setAuthReady] = useState(false)
   const [settings, setSettings] = useState<AppSettings | null>(null)
@@ -37,6 +38,7 @@ export default function App(): ReactElement {
       setMode(status.mode)
       setEmbedded(status.embedded)
       setSwitchReady(status.switchReady !== false)
+      setDesktopRecovery(status.desktopRecovery)
     })
     void fetchAuthUser().then((next) => {
       setUser(next)
@@ -58,6 +60,7 @@ export default function App(): ReactElement {
       setMode(status.mode)
       setEmbedded(status.embedded)
       setSwitchReady(status.switchReady !== false)
+      setDesktopRecovery(status.desktopRecovery)
     })
     const unsubOpacity = api.onMainOpacityPreview?.((patch) => {
       applyOpacitySettings(patch)
@@ -96,6 +99,7 @@ export default function App(): ReactElement {
         mode={mode}
         embedded={embedded}
         switchReady={switchReady}
+        desktopRecovery={desktopRecovery}
         user={user}
         authReady={authReady}
         settings={settings}

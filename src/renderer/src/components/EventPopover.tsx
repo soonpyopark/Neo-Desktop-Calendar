@@ -321,6 +321,7 @@ export function EventPopover({
       {onCopyToDate ? (
         <EventCopyDateFlyout
           open={copyFlyoutOpen}
+          eventTitle={event.title}
           defaultDate={shiftDateKey(dayKey || event.startDate, 1)}
           anchorRef={copyTriggerRef}
           busy={copying || shifting || flyoutBusy}

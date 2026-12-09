@@ -1,7 +1,7 @@
 import { BrowserWindow, screen } from 'electron'
 import koffi from 'koffi'
 import { dipBoundsToPhysical } from './displayGeometry'
-import type { WidgetBounds } from '../shared/ipc'
+import type { DesktopEmbedIssue, WidgetBounds } from '../shared/ipc'
 
 /**
  * Desktop wallpaper attachment.
@@ -11,15 +11,14 @@ import type { WidgetBounds } from '../shared/ipc'
  * is parent-relative via ScreenToClient / physical rect subtraction.
  */
 
-const SMTO_NORMAL = 0x0000
-const HWND_BOTTOM = 1
 const HWND_TOP = 0
 const SWP_NOSIZE = 0x0001
 const SWP_NOMOVE = 0x0002
 const SWP_NOACTIVATE = 0x0010
 const SWP_SHOWWINDOW = 0x0040
 const SWP_NOZORDER = 0x0004
-const GW_HWNDPREV = 3
+const GA_PARENT = 1
+const SMTO_ABORTIFHUNG = 0x0002
 const WM_SPAWN_WORKERW = 0x052c
 
 type User32Api = {
@@ -29,7 +28,9 @@ type User32Api = {
   EnumWindows: (...args: unknown[]) => unknown
   SetParent: (...args: unknown[]) => unknown
   SetWindowPos: (...args: unknown[]) => unknown
-  GetWindow: (...args: unknown[]) => unknown
+  GetAncestor: (...args: unknown[]) => unknown
+  GetDesktopWindow: (...args: unknown[]) => unknown
+  GetWindowThreadProcessId: (...args: unknown[]) => unknown
   GetWindowRect: (...args: unknown[]) => unknown
   ScreenToClient: (...args: unknown[]) => unknown
   IsWindow: (...args: unknown[]) => unknown
@@ -44,11 +45,10 @@ type User32Api = {
 let user32Api: User32Api | null = null
 let embeddedHwnd: bigint | null = null
 let cachedWorkerW = 0n
-let spawnedWorkerWThisSession = false
-let lastResortSpawnUsed = false
-const processStartedAt = Date.now()
-/** 0x052C (0xD, 0x1) recreates the desktop and scatters icons at logon. */
-const BOOT_SPAWN_GRACE_MS = 20_000
+let spawnedForShell: string | null = null
+let embeddedFootprint: WidgetBounds | null = null
+let lastOriginMismatch: string | null = null
+const POSITION_TOLERANCE_PX = 4
 
 function hwndFromBuffer(handle: Buffer): bigint {
   return process.arch === 'x64' || process.arch === 'arm64'
@@ -106,7 +106,12 @@ function getUser32(): User32Api {
       'int',
       'uint32'
     ]),
-    GetWindow: user32.func('GetWindow', 'void *', ['void *', 'uint32']),
+    GetAncestor: user32.func('GetAncestor', 'void *', ['void *', 'uint32']),
+    GetDesktopWindow: user32.func('GetDesktopWindow', 'void *', []),
+    GetWindowThreadProcessId: user32.func('GetWindowThreadProcessId', 'uint32', [
+      'void *',
+      koffi.out(koffi.pointer('uint32'))
+    ]),
     GetWindowRect: user32.func('GetWindowRect', 'bool', ['void *', koffi.out(koffi.pointer(RECT))]),
     ScreenToClient: user32.func('ScreenToClient', 'bool', [
       'void *',
@@ -130,6 +135,27 @@ function isWindowAlive(hwnd: bigint): boolean {
   }
 }
 
+function windowProcessId(hwnd: bigint): number {
+  const pid = [0]
+  getUser32().GetWindowThreadProcessId(hwnd, pid)
+  return pid[0] ?? 0
+}
+
+/** Changes when Explorer replaces its desktop shell, even without a display event. */
+export function getDesktopShellIdentity(): string | null {
+  if (process.platform !== 'win32') return null
+  try {
+    const progman = asHwnd(getUser32().FindWindowW('Progman', null))
+    const desktop = findDesktopShellWindow()
+    const pid = progman ? windowProcessId(progman) : 0
+    return pid && desktop && windowProcessId(desktop) === pid
+      ? `${pid}:${progman}:${desktop}`
+      : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Locate an existing WorkerW behind SHELLDLL_DefView. Does not send 0x052C —
  * that message recreates the desktop host and can scatter icons, especially
@@ -137,12 +163,23 @@ function isWindowAlive(hwnd: bigint): boolean {
  */
 function findExistingWorkerW(): bigint {
   const api = getUser32()
+  const progman = asHwnd(api.FindWindowW('Progman', null))
+  const shellPid = progman ? windowProcessId(progman) : 0
+  if (!shellPid) return 0n
   let workerw = 0n
   const callback = koffi.register((topHwnd: unknown) => {
     const top = asHwnd(topHwnd)
+    if (windowProcessId(top) !== shellPid) return true
     const defView = asHwnd(api.FindWindowExW(top, 0n, 'SHELLDLL_DefView', null))
     if (defView !== 0n) {
-      workerw = asHwnd(api.FindWindowExW(0n, top, 'WorkerW', null))
+      while (true) {
+        const next = asHwnd(api.FindWindowExW(0n, workerw || top, 'WorkerW', null))
+        if (!next || windowProcessId(next) === shellPid) {
+          workerw = next
+          break
+        }
+        workerw = next
+      }
       return false
     }
     return true
@@ -155,31 +192,12 @@ function findExistingWorkerW(): bigint {
   }
 
   if (workerw !== 0n) return workerw
-  const progman = asHwnd(api.FindWindowW('Progman', null))
-  if (progman === 0n) return 0n
   return asHwnd(api.FindWindowExW(progman, 0n, 'WorkerW', null))
 }
 
 /** Progman + SHELLDLL_DefView exist — Explorer finished the desktop shell. */
 export function isExplorerDesktopReady(): boolean {
-  if (process.platform !== 'win32') return true
-  try {
-    const api = getUser32()
-    const progman = asHwnd(api.FindWindowW('Progman', null))
-    if (progman === 0n) return false
-    return findDesktopShellWindow() !== 0n
-  } catch {
-    return false
-  }
-}
-
-export function isWorkerWHostAvailable(): boolean {
-  if (process.platform !== 'win32') return false
-  try {
-    return findWorkerW({ allowSpawn: false }) !== 0n
-  } catch {
-    return false
-  }
+  return getDesktopShellIdentity() !== null
 }
 
 /**
@@ -187,51 +205,19 @@ export function isWorkerWHostAvailable(): boolean {
  * Reuse Explorer's existing host first. Spawn only when it is missing and
  * the desktop shell is already up — never on every topology / embed call.
  */
-function findWorkerW(options?: { allowSpawn?: boolean }): bigint {
-  if (cachedWorkerW !== 0n && isWindowAlive(cachedWorkerW)) return cachedWorkerW
-
+function findWorkerW(shellIdentity: string): bigint {
   let workerw = findExistingWorkerW()
-  if (workerw !== 0n) {
-    cachedWorkerW = workerw
-    return workerw
-  }
-
-  if (options?.allowSpawn === false) return 0n
-  if (!isExplorerDesktopReady()) {
-    console.warn('[wallpaper] Explorer desktop not ready — skip WorkerW spawn')
-    return 0n
-  }
+  if (workerw || spawnedForShell === shellIdentity) return workerw
 
   const api = getUser32()
   const progman = asHwnd(api.FindWindowW('Progman', null))
   if (progman === 0n) return 0n
 
-  if (!spawnedWorkerWThisSession) {
-    spawnedWorkerWThisSession = true
-    console.log('[wallpaper] WorkerW missing — spawn (0,0) only')
-    api.SendMessageTimeoutW(progman, WM_SPAWN_WORKERW, 0n, 0n, SMTO_NORMAL, 1000, null)
-    workerw = findExistingWorkerW()
-    if (workerw !== 0n) {
-      cachedWorkerW = workerw
-      return workerw
-    }
-  }
-
-  // Some Win10/11 builds only create WorkerW via (0xD, 0x1). That variant
-  // rebuilds the desktop and scatters icons — never during logon grace.
-  if (!lastResortSpawnUsed && Date.now() - processStartedAt > BOOT_SPAWN_GRACE_MS) {
-    lastResortSpawnUsed = true
-    console.warn('[wallpaper] WorkerW still missing — last-resort spawn (0xD, 0x1)')
-    api.SendMessageTimeoutW(progman, WM_SPAWN_WORKERW, 0xdn, 0x1n, SMTO_NORMAL, 1000, null)
-    workerw = findExistingWorkerW()
-    if (workerw !== 0n) {
-      cachedWorkerW = workerw
-      return workerw
-    }
-  }
-
-  workerw = asHwnd(api.FindWindowExW(progman, 0n, 'WorkerW', null))
-  cachedWorkerW = workerw
+  // Never send (0xD, 0x1); that variant can rebuild the icon layout.
+  spawnedForShell = shellIdentity
+  console.log('[wallpaper] WorkerW missing — requesting host once for this Explorer shell')
+  api.SendMessageTimeoutW(progman, WM_SPAWN_WORKERW, 0n, 0n, SMTO_ABORTIFHUNG, 300, null)
+  workerw = findExistingWorkerW()
   return workerw
 }
 
@@ -245,7 +231,11 @@ function findDesktopShellWindow(): bigint {
   let shell = 0n
   const callback = koffi.register((topHwnd: unknown) => {
     const top = asHwnd(topHwnd)
-    if (asHwnd(api.FindWindowExW(top, 0n, 'SHELLDLL_DefView', null)) !== 0n) {
+    if (
+      progman &&
+      windowProcessId(top) === windowProcessId(progman) &&
+      asHwnd(api.FindWindowExW(top, 0n, 'SHELLDLL_DefView', null)) !== 0n
+    ) {
       shell = top
       return false
     }
@@ -275,9 +265,8 @@ function getWindowScreenRectPhysical(
 }
 
 /** Place child so its screen footprint matches DIP `bounds` on any monitor. */
-function placeChildOnVirtualDesktop(hwnd: bigint, parent: bigint, dipBounds: WidgetBounds): void {
+function placeChildOnVirtualDesktop(hwnd: bigint, parent: bigint, physical: WidgetBounds): boolean {
   const api = getUser32()
-  const physical = dipBoundsToPhysical(dipBounds)
 
   // Prefer ScreenToClient — correct across negative / multi-monitor origins.
   const pt = { x: physical.x, y: physical.y }
@@ -293,7 +282,7 @@ function placeChildOnVirtualDesktop(hwnd: bigint, parent: bigint, dipBounds: Wid
     }
   }
 
-  api.SetWindowPos(
+  return Boolean(api.SetWindowPos(
     hwnd,
     HWND_TOP,
     relX,
@@ -301,11 +290,27 @@ function placeChildOnVirtualDesktop(hwnd: bigint, parent: bigint, dipBounds: Wid
     physical.width,
     physical.height,
     SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOZORDER
-  )
+  ))
 }
 
 export function isWorkerEmbedded(): boolean {
   return embeddedHwnd !== null
+}
+
+/** Native liveness check; used outside the mouse hot path. */
+export function getWorkerEmbedIssue(win: BrowserWindow | null): DesktopEmbedIssue | null {
+  if (!win || win.isDestroyed() || !embeddedHwnd) return 'connection-lost'
+  try {
+    const hwnd = hwndFromBuffer(win.getNativeWindowHandle())
+    return hwnd === embeddedHwnd &&
+      isWindowAlive(hwnd) &&
+      isWindowAlive(cachedWorkerW) &&
+      asHwnd(getUser32().GetAncestor(hwnd, GA_PARENT)) === cachedWorkerW
+      ? null
+      : 'connection-lost'
+  } catch {
+    return 'connection-lost'
+  }
 }
 
 /** Actual content footprint in screen DIP (matches renderer getBoundingClientRect). */
@@ -315,6 +320,7 @@ export function getWindowDipScreenBounds(win: BrowserWindow): WidgetBounds | nul
   try {
     const content = win.getContentBounds()
     if (
+      embeddedHwnd === null &&
       Number.isFinite(content.x) &&
       Number.isFinite(content.y) &&
       content.width > 0 &&
@@ -349,6 +355,22 @@ export function getWindowDipScreenBounds(win: BrowserWindow): WidgetBounds | nul
 
     try {
       const dip = screen.screenToDipRect(null, physical)
+      const expected = embeddedFootprint
+      const mismatch =
+        expected && hwnd === embeddedHwnd &&
+        (Math.abs(dip.x - expected.x) > 4 || Math.abs(dip.y - expected.y) > 4)
+      if (mismatch) {
+        const key = `${dip.x},${dip.y}:${expected.x},${expected.y}`
+        if (key !== lastOriginMismatch) {
+          lastOriginMismatch = key
+          console.warn('[desktop-input] embedded hit-test origin differs from target', {
+            actual: { x: dip.x, y: dip.y },
+            expected: { x: expected.x, y: expected.y }
+          })
+        }
+      } else {
+        lastOriginMismatch = null
+      }
       return {
         x: Math.round(dip.x),
         y: Math.round(dip.y),
@@ -375,10 +397,9 @@ export function getWindowDipScreenBounds(win: BrowserWindow): WidgetBounds | nul
   }
 }
 
-export function setAsWallpaper(win: BrowserWindow, bounds?: WidgetBounds): void {
+export function setAsWallpaper(win: BrowserWindow, bounds?: WidgetBounds): DesktopEmbedIssue | null {
   if (process.platform !== 'win32') {
-    win.setAlwaysOnTop(false)
-    return
+    return 'host-unavailable'
   }
 
   const footprint = bounds ?? readScreenBounds(win)
@@ -392,54 +413,62 @@ export function setAsWallpaper(win: BrowserWindow, bounds?: WidgetBounds): void 
   try {
     const api = getUser32()
     const hwnd = hwndFromBuffer(win.getNativeWindowHandle())
+    const shellIdentity = getDesktopShellIdentity()
+    if (!shellIdentity) return 'explorer-not-ready'
+    if (!isWindowAlive(hwnd)) return 'connection-lost'
+    const workerw = findWorkerW(shellIdentity)
+    if (!workerw) return 'host-unavailable'
+    const target = dipBoundsToPhysical(footprint)
+    const hostRect = getWindowScreenRectPhysical(workerw)
+    const fitsHost =
+      hostRect &&
+      target.x >= hostRect.left - POSITION_TOLERANCE_PX &&
+      target.y >= hostRect.top - POSITION_TOLERANCE_PX &&
+      target.x + target.width <= hostRect.right + POSITION_TOLERANCE_PX &&
+      target.y + target.height <= hostRect.bottom + POSITION_TOLERANCE_PX
+    if (!fitsHost) return 'placement-failed'
     win.setAlwaysOnTop(false)
-    win.setBounds(footprint)
-
-    if (
-      embeddedHwnd === hwnd &&
-      cachedWorkerW !== 0n &&
-      isWindowAlive(cachedWorkerW)
-    ) {
-      placeChildOnVirtualDesktop(hwnd, cachedWorkerW, footprint)
-      console.log('[wallpaper] Repositioned on existing WorkerW', {
-        footprint,
-        displayId: display.id
-      })
-      return
-    }
-
-    const workerw = findWorkerW()
-    if (workerw !== 0n) {
+    const alreadyAttached = asHwnd(api.GetAncestor(hwnd, GA_PARENT)) === workerw
+    if (!alreadyAttached) {
+      win.setBounds(footprint)
       api.SetParent(hwnd, workerw)
-      placeChildOnVirtualDesktop(hwnd, workerw, footprint)
-      placeChildOnVirtualDesktop(hwnd, workerw, footprint)
-      embeddedHwnd = hwnd
-      console.log('[wallpaper] Attached to WorkerW (multi-monitor) — principle #1', {
-        footprint,
-        displayId: display.id,
-        scaleFactor: display.scaleFactor
-      })
-      return
     }
-
-    console.warn('[wallpaper] WorkerW not found — falling back to shell-bottom overlay')
-    sendToDesktopBottom(win)
-    win.setBounds(footprint)
-    embeddedHwnd = null
+    // SetParent returns the old parent (which may be null), not a success flag.
+    if (asHwnd(api.GetAncestor(hwnd, GA_PARENT)) !== workerw) return 'parent-rejected'
+    if (!placeChildOnVirtualDesktop(hwnd, workerw, target)) return 'placement-failed'
+    const actual = getWindowScreenRectPhysical(hwnd)
+    if (
+      !actual ||
+      Math.abs(actual.left - target.x) > POSITION_TOLERANCE_PX ||
+      Math.abs(actual.top - target.y) > POSITION_TOLERANCE_PX ||
+      Math.abs(actual.right - (target.x + target.width)) > POSITION_TOLERANCE_PX ||
+      Math.abs(actual.bottom - (target.y + target.height)) > POSITION_TOLERANCE_PX
+    ) {
+      console.warn('[wallpaper] WorkerW position verification failed', { target, actual })
+      return 'placement-failed'
+    }
+    cachedWorkerW = workerw
+    embeddedHwnd = hwnd
+    embeddedFootprint = { ...footprint }
+    console.log(`[wallpaper] ${alreadyAttached ? 'Repositioned on' : 'Attached to'} WorkerW`, {
+      footprint,
+      displayId: display.id,
+      scaleFactor: display.scaleFactor
+    })
+    return null
   } catch (error) {
     console.error('[wallpaper] Failed to attach under icons:', error)
-    try {
-      sendToDesktopBottom(win)
-      win.setBounds(footprint)
-    } catch {
-      /* ignore */
-    }
-    embeddedHwnd = null
+    return 'parent-rejected'
   }
 }
 
-export function clearWallpaperPin(win?: BrowserWindow | null, bounds?: WidgetBounds): void {
-  if (process.platform !== 'win32' || !win || win.isDestroyed()) return
+export function clearWallpaperPin(win?: BrowserWindow | null, bounds?: WidgetBounds): boolean {
+  embeddedHwnd = null
+  cachedWorkerW = 0n
+  embeddedFootprint = null
+  lastOriginMismatch = null
+  if (!win || win.isDestroyed()) return false
+  if (process.platform !== 'win32') return true
 
   const footprint = bounds ?? readScreenBounds(win)
 
@@ -447,60 +476,30 @@ export function clearWallpaperPin(win?: BrowserWindow | null, bounds?: WidgetBou
     const api = getUser32()
     const hwnd = hwndFromBuffer(win.getNativeWindowHandle())
 
-    api.SetParent(hwnd, 0n)
-    api.SetWindowPos(
-      hwnd,
-      HWND_TOP,
-      0,
-      0,
-      0,
-      0,
-      SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW
-    )
+    if (!isWindowAlive(hwnd)) return false
+    const parent = asHwnd(api.GetAncestor(hwnd, GA_PARENT))
+    const desktop = asHwnd(api.GetDesktopWindow())
+    if (parent && parent !== desktop) {
+      api.SetParent(hwnd, 0n)
+      const currentParent = asHwnd(api.GetAncestor(hwnd, GA_PARENT))
+      // A detached top-level HWND can report the desktop window, not zero.
+      if (currentParent && currentParent !== desktop) return false
+      api.SetWindowPos(
+        hwnd,
+        HWND_TOP,
+        0,
+        0,
+        0,
+        0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW
+      )
+      console.log('[wallpaper] Detached from WorkerW — footprint restored', footprint)
+    }
     win.setBounds(footprint)
-    embeddedHwnd = null
-    console.log('[wallpaper] Detached from WorkerW — footprint restored', footprint)
+    return true
   } catch (error) {
-    embeddedHwnd = null
     console.error('[wallpaper] Failed to detach wallpaper pin:', error)
-    try {
-      win.setBounds(footprint)
-    } catch {
-      /* ignore */
-    }
-  }
-}
-
-export function sendToDesktopBottom(win: BrowserWindow): void {
-  if (process.platform !== 'win32') return
-
-  try {
-    const api = getUser32()
-    const hwnd = hwndFromBuffer(win.getNativeWindowHandle())
-    const shell = findDesktopShellWindow()
-
-    win.setAlwaysOnTop(false)
-    if (shell !== 0n) {
-      const aboveShell = asHwnd(api.GetWindow(shell, GW_HWNDPREV))
-      if (aboveShell !== 0n && aboveShell !== hwnd) {
-        api.SetWindowPos(
-          hwnd,
-          aboveShell,
-          0,
-          0,
-          0,
-          0,
-          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW
-        )
-        console.log('[wallpaper] Pinned above desktop shell (fallback overlay)')
-        return
-      }
-    }
-
-    api.SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
-    console.log('[wallpaper] Pinned HWND_BOTTOM (fallback)')
-  } catch (error) {
-    console.error('[wallpaper] sendToDesktopBottom failed:', error)
+    return false
   }
 }
 

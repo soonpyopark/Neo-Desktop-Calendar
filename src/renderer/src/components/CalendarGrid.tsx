@@ -172,7 +172,7 @@ import {
 } from '../lib/headerButtonClasses'
 import { HOLIDAYS_KR_CALENDAR_ID, PRIMARY_CALENDAR_ID } from '../../../shared/calendarDefaults'
 import type { CalendarEvent } from '../../../shared/calendarTypes'
-import type { AppSettings, AuthUser, LaunchMode } from '../../../shared/ipc'
+import type { AppSettings, AuthUser, DesktopEmbedIssue, LaunchMode, ModeStatus } from '../../../shared/ipc'
 import { SiteLink } from './SiteLink'
 import { openExternalUrl } from '../lib/openExternal'
 
@@ -444,6 +444,7 @@ export type CalendarGridProps = {
   /** True only while WorkerW-embedded (not while temporarily undocked). */
   embedded?: boolean
   switchReady?: boolean
+  desktopRecovery?: ModeStatus['desktopRecovery']
   user: AuthUser | null
   /** False until first getAuth() resolves — avoids flashing login before remembered session. */
   authReady?: boolean
@@ -453,6 +454,15 @@ export type CalendarGridProps = {
   onSettingsSaved: (patch: Partial<AppSettings>) => void | Promise<void>
 }
 
+const DESKTOP_EMBED_ISSUE_LABEL: Record<DesktopEmbedIssue, string> = {
+  'explorer-not-ready': 'Windows 바탕화면 준비 중',
+  'host-unavailable': '아이콘 아래 배치할 공간을 찾지 못함',
+  'parent-rejected': 'Windows에서 바탕화면 연결을 확인하지 못함',
+  'placement-failed': '모니터 위치에 배치하지 못함',
+  'connection-lost': '바탕화면 연결 끊김',
+  'mouse-hook-unavailable': '바탕화면 클릭 입력을 사용할 수 없음'
+}
+
 /**
  * MDC-styled calendar on Neo click-through core.
  */
@@ -460,6 +470,7 @@ export function CalendarGrid({
   mode,
   embedded = false,
   switchReady = true,
+  desktopRecovery,
   user,
   authReady = true,
   settings,
@@ -613,6 +624,7 @@ export function CalendarGrid({
   const chromeRef = useRef<HTMLDivElement | null>(null)
   const periodHeaderRef = useRef<HTMLDivElement | null>(null)
   const periodRowScroll = usePeriodRowScroll()
+  const [displayOptionsOpen, setDisplayOptionsOpen] = useState(false)
 
   const monthBodyRef = useRef<HTMLDivElement | null>(null)
   const publishHitZonesRef = useRef<(() => void) | null>(null)
@@ -817,6 +829,24 @@ export function CalendarGrid({
     if (!api?.setClickForwardHitZones || !api.setDayCellHitZones || !api.setDayDblClickExcludeZones)
       return
 
+    const toolbarButtonRect = (el: HTMLElement): { x: number; y: number; width: number; height: number } | null => {
+      const rect = el.getBoundingClientRect()
+      let { left, right } = rect
+      const scroller = periodRowScroll.scrollRef.current
+      if (scroller?.contains(el)) {
+        const clip = scroller.getBoundingClientRect()
+        const period = periodHeaderRef.current
+        const start = period?.querySelector('.header-period-scroll-btn.is-start')?.getBoundingClientRect()
+        const end = period?.querySelector('.header-period-scroll-btn.is-end')?.getBoundingClientRect()
+        left = Math.max(left, clip.left, start ? start.right + 4 : clip.left)
+        right = Math.min(right, clip.right, end ? end.left - 4 : clip.right)
+      }
+      const x = Math.round(left)
+      const width = Math.round(right) - x
+      if (width < 1 || rect.height < 1) return null
+      return { x, y: Math.round(rect.top), width, height: Math.round(rect.height) }
+    }
+
     const collectChromeToggleZones = (): Array<{
       x: number
       y: number
@@ -835,21 +865,10 @@ export function CalendarGrid({
           if (el instanceof HTMLButtonElement && el.disabled) continue
           const action = el.dataset.toolbarAction ?? ''
           if (!action || !(action in CHROME_TOGGLE_ACTION_TO_SLOT) || seen.has(action)) continue
-          const r = el.getBoundingClientRect()
-          if (r.width < 1 || r.height < 1) continue
-          const scrollEl = periodRowScroll.scrollRef.current
-          if (scrollEl && scrollEl.contains(el)) {
-            const clip = scrollEl.getBoundingClientRect()
-            if (r.right <= clip.left + 1 || r.left >= clip.right - 1) continue
-          }
+          const rect = toolbarButtonRect(el)
+          if (!rect) continue
           seen.add(action)
-          out.push({
-            x: Math.round(r.left),
-            y: Math.round(r.top),
-            width: Math.round(r.width),
-            height: Math.round(r.height),
-            action
-          })
+          out.push({ ...rect, action })
         }
       }
       return out
@@ -880,22 +899,8 @@ export function CalendarGrid({
                   !EMBEDDED_EXPORT_CHROME_ACTIONS.has(action))
               )
                 return []
-              const r = el.getBoundingClientRect()
-              if (r.width < 1 || r.height < 1) return []
-              const scrollEl = periodRowScroll.scrollRef.current
-              if (scrollEl && scrollEl.contains(el)) {
-                const clip = scrollEl.getBoundingClientRect()
-                if (r.right <= clip.left + 1 || r.left >= clip.right - 1) return []
-              }
-              return [
-                {
-                  x: Math.round(r.left),
-                  y: Math.round(r.top),
-                  width: Math.round(r.width),
-                  height: Math.round(r.height),
-                  action
-                }
-              ]
+              const rect = toolbarButtonRect(el)
+              return rect ? [{ ...rect, action }] : []
             }
           )
         : []
@@ -1051,6 +1056,7 @@ export function CalendarGrid({
     if (chrome) ro.observe(chrome)
     if (period) ro.observe(period)
     if (periodScroll) ro.observe(periodScroll)
+    if (periodScroll?.firstElementChild) ro.observe(periodScroll.firstElementChild)
     if (body) ro.observe(body)
     periodScroll?.addEventListener('scroll', publish, { passive: true })
     body?.addEventListener('scroll', publish, { passive: true })
@@ -1076,6 +1082,9 @@ export function CalendarGrid({
     eventDensity,
     eventLetterSpacing,
     eventLetterWidth,
+    displayOptionsOpen,
+    periodRowScroll.canScrollLeft,
+    periodRowScroll.canScrollRight,
     webEditUrl,
     searchOpen,
     settingsOpen,
@@ -1709,7 +1718,19 @@ export function CalendarGrid({
   useEffect(() => {
     const api = window.neoCalendar
     if (!api?.onFocusDayCell) return
-    return api.onFocusDayCell(({ dateKey }) => {
+    return api.onFocusDayCell(({ dateKey, clientX, clientY }) => {
+      if (clientX != null && clientY != null) {
+        if (!modeEmbeddedRef.current.embedded || !userRef.current) return
+        const target = document.elementFromPoint(clientX, clientY)
+        const day = target?.closest<HTMLElement>(
+          '.neo-cal-shell .day-cell:not(.other-month), .neo-cal-shell .year-day:not(.other-month)'
+        )
+        // The native double-click zones have extra edge slack. Select only the
+        // visible day at the actual point, never a gutter or a covered cell.
+        if (!day) return
+        setSelectedKey(day.dataset.dateKey ?? null)
+        return
+      }
       focusDayCellRef.current(dateKey)
     })
   }, [])
@@ -2502,7 +2523,7 @@ export function CalendarGrid({
         segments={segmentsForDay(cell, weeks)}
         calendarsById={calendarsById}
         tags={store.tags}
-        selected={selectedKey === cell.dateKey}
+        selected={cell.inMonth && selectedKey === cell.dateKey}
         isKrHoliday={holidayKeys.has(cell.dateKey)}
         dayColor={dayColors[cell.dateKey] ?? null}
         dayHighlight={dayHighlights[cell.dateKey] ?? null}
@@ -2514,6 +2535,7 @@ export function CalendarGrid({
         desktopEmbedded={embedded}
         themeEpoch={themeEpoch}
         onLoginRequired={promptLogin}
+        onSelectDay={setSelectedKey}
         onDayQuickEdit={(date, rect) => openQuickEditFromDate(date, rect)}
       />
     )
@@ -2577,17 +2599,20 @@ export function CalendarGrid({
                     'interaction-ui',
                     !cell.inMonth && 'other-month',
                     cell.isToday && cell.inMonth && 'today',
-                    selectedKey === cell.dateKey && cell.inMonth && !cell.isToday && 'selected',
+                    selectedKey === cell.dateKey && cell.inMonth && 'selected',
                     cell.weekday === 0 && cell.inMonth && 'sunday',
                     cell.weekday === 6 && cell.inMonth && 'saturday',
                     holidayKeys.has(cell.dateKey) && cell.inMonth && 'holiday'
                   )}
                   data-date-key={cell.dateKey}
+                  aria-current={cell.inMonth && cell.isToday ? 'date' : undefined}
+                  aria-pressed={cell.inMonth ? selectedKey === cell.dateKey : undefined}
                   disabled={!cell.inMonth}
                   onClick={(e) => {
                     e.stopPropagation()
                     if (!cell.inMonth) return
                     if (!canEdit) promptLogin()
+                    else if (!embedded) setSelectedKey(cell.dateKey)
                   }}
                   onDoubleClick={
                     embedded
@@ -2700,34 +2725,7 @@ export function CalendarGrid({
             {...periodRowScroll.scrollerProps}
           >
             <div className="header-period-scroll-inner">
-          <div className="flex shrink-0 items-center gap-1" role="group" aria-label="보기 모드">
-            {VIEW_MODE_OPTIONS.map(({ value, label, Icon }) => (
-              <InteractionUI
-                key={value}
-                as="button"
-                className={cn(
-                  viewMode === value ? viewModeIconBtnActiveClass : viewModeIconBtnClass,
-                  !canEdit && LOGIN_MUTED_CLASS
-                )}
-                captureOnHover={captureToolbarOnHover}
-                data-toolbar-action={
-                  value === 'year'
-                    ? PERIOD_TOOLBAR_ACTIONS.viewYear
-                    : value === 'week'
-                      ? PERIOD_TOOLBAR_ACTIONS.viewWeek
-                      : PERIOD_TOOLBAR_ACTIONS.viewMonth
-                }
-                aria-label={`${label} 보기`}
-                aria-pressed={viewMode === value}
-                title={!canEdit ? LOGIN_REQUIRED_TITLE : `${label} 보기`}
-                onClick={() => handleViewModeChange(value)}
-              >
-                <Icon />
-              </InteractionUI>
-            ))}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="period-toolbar-group" role="group" aria-label="날짜 탐색">
             {viewMode === 'month' && (
               <InteractionUI
                 as="button"
@@ -2746,7 +2744,7 @@ export function CalendarGrid({
             )}
             <InteractionUI
               as="button"
-              className={cn(`${navBtnClass} mr-2`, !canEdit && LOGIN_MUTED_CLASS)}
+              className={cn(navBtnClass, !canEdit && LOGIN_MUTED_CLASS)}
               captureOnHover={captureToolbarOnHover}
               data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.prev}
               onClick={onPrev}
@@ -2766,13 +2764,13 @@ export function CalendarGrid({
               <ChevronLeftIcon />
             </InteractionUI>
 
-            <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
+            <div className="mx-1 flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
               <h1 className="m-0 text-[19px] font-semibold leading-7 tracking-tight text-gcal-heading">
                 {periodTitle}
               </h1>
               {lunarMonthLabel ? (
                 <span
-                  className="hidden shrink-0 rounded-full bg-gcal-blue-soft px-1.5 py-0.5 text-[12px] text-gcal-blue-dark xl:inline-block"
+                  className="period-toolbar-lunar shrink-0 text-[11px] text-gcal-muted"
                   title={lunarMonthLabel}
                 >
                   {lunarMonthLabel}
@@ -2782,7 +2780,7 @@ export function CalendarGrid({
 
             <InteractionUI
               as="button"
-              className={cn(`${navBtnClass} ml-2`, !canEdit && LOGIN_MUTED_CLASS)}
+              className={cn(navBtnClass, !canEdit && LOGIN_MUTED_CLASS)}
               captureOnHover={captureToolbarOnHover}
               data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.next}
               onClick={onNext}
@@ -2817,9 +2815,6 @@ export function CalendarGrid({
                 <DoubleChevronRightIcon />
               </InteractionUI>
             )}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5">
             <InteractionUI
               as="button"
               className={cn(todayBtnClass, !canEdit && LOGIN_MUTED_CLASS)}
@@ -2831,6 +2826,8 @@ export function CalendarGrid({
             >
               오늘
             </InteractionUI>
+          </div>
+          <div className="period-toolbar-group">
             <InteractionUI
               as="button"
               className={cn(
@@ -2859,6 +2856,32 @@ export function CalendarGrid({
             >
               <SearchIcon />
             </InteractionUI>
+          </div>
+          <div className="period-toolbar-group" role="group" aria-label="보기 모드">
+            {VIEW_MODE_OPTIONS.map(({ value, label, Icon }) => (
+              <InteractionUI
+                key={value}
+                as="button"
+                className={cn(
+                  viewMode === value ? viewModeIconBtnActiveClass : viewModeIconBtnClass,
+                  !canEdit && LOGIN_MUTED_CLASS
+                )}
+                captureOnHover={captureToolbarOnHover}
+                data-toolbar-action={
+                  value === 'year'
+                    ? PERIOD_TOOLBAR_ACTIONS.viewYear
+                    : value === 'week'
+                      ? PERIOD_TOOLBAR_ACTIONS.viewWeek
+                      : PERIOD_TOOLBAR_ACTIONS.viewMonth
+                }
+                aria-label={`${label} 보기`}
+                aria-pressed={viewMode === value}
+                title={!canEdit ? LOGIN_REQUIRED_TITLE : `${label} 보기`}
+                onClick={() => handleViewModeChange(value)}
+              >
+                <Icon />
+              </InteractionUI>
+            ))}
             <InteractionUI
               as="button"
               className={cn(
@@ -2876,6 +2899,8 @@ export function CalendarGrid({
             >
               <PortraitPreviewIcon />
             </InteractionUI>
+          </div>
+          <div className="period-toolbar-group" role="group" aria-label="일정 표시">
             <InteractionUI
               as="button"
               className={cn(
@@ -2944,6 +2969,25 @@ export function CalendarGrid({
             >
               <HideCompletedCheckIcon checked={completedHidden} />
             </InteractionUI>
+          </div>
+          <div
+            className={cn('period-toolbar-group period-toolbar-display', displayOptionsOpen && 'is-expanded')}
+            role="group"
+            aria-label="표시 옵션"
+          >
+            <InteractionUI
+              as="button"
+              type="button"
+              className="period-toolbar-display-toggle h-7 shrink-0 items-center gap-1 rounded px-2 text-xs font-medium"
+              captureOnHover={captureToolbarOnHover}
+              data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.toggleDisplayOptions}
+              aria-controls="period-toolbar-display-options"
+              aria-expanded={displayOptionsOpen}
+              onClick={() => setDisplayOptionsOpen((open) => !open)}
+            >
+              표시 옵션 {displayOptionsOpen ? <ChevronUpIcon /> : <ChevronDownIcon />}
+            </InteractionUI>
+            <div className="period-toolbar-display-options" id="period-toolbar-display-options">
             <InteractionUI
               as="button"
               className={cn(
@@ -3070,6 +3114,9 @@ export function CalendarGrid({
             >
               <LetterSpacingUpIcon />
             </InteractionUI>
+            </div>
+          </div>
+          <div className="period-toolbar-group" role="group" aria-label="도구 및 창 모드">
             <InteractionUI
               as="button"
               className={cn(
@@ -3141,7 +3188,7 @@ export function CalendarGrid({
                 aria-pressed={mode === 'desktop'}
                 title={
                   mode === 'desktop'
-                    ? '바탕화면 모드 — 아이콘 아래'
+                    ? embedded ? '바탕화면 모드 — 아이콘 아래' : '바탕화면 모드 — 고정 대기 중'
                     : !switchReady
                       ? '잠시만 기다려 주세요'
                       : '바탕화면에 고정 (아이콘 아래로 들어감)'
@@ -3214,6 +3261,27 @@ export function CalendarGrid({
           ) : null}
         </div>
       </header>
+
+      {desktopRecovery ? (
+        <div className="desktop-recovery-banner interaction-ui">
+          <div role="status">
+            <strong>바탕화면에 고정되지 않아 일반 창으로 표시 중</strong>
+            <span>{DESKTOP_EMBED_ISSUE_LABEL[desktopRecovery.issue]}
+              {desktopRecovery.retrying ? ' · 자동 재시도 대기 중' : ''}
+            </span>
+          </div>
+          <div className="desktop-recovery-actions">
+            <button type="button" disabled={modeBusy || !switchReady}
+              onClick={() => void enterDesktop()}>
+              바탕화면에 다시 고정
+            </button>
+            <button type="button" disabled={modeBusy || !switchReady}
+              onClick={() => void enterWindow()}>
+              창 모드 유지
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {viewMode === 'year' ? (
         renderYearView()

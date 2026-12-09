@@ -41,7 +41,12 @@ import { isForeignAppAtPoint, shouldProcessEmbeddedGlobalClick } from './windowA
 import { desktopHitHelperHost } from './desktopHitHelperHost'
 import { isNativeDialogOpen, withNativeDialog } from './nativeDialogGuard'
 import { fetchLatestRelease } from './updateCheck'
-import { withWallpaperApi, getWindowDipScreenBounds, type WallpaperBrowserWindow } from './wallpaper'
+import {
+  withWallpaperApi,
+  getWindowDipScreenBounds,
+  getWorkerEmbedIssue,
+  type WallpaperBrowserWindow
+} from './wallpaper'
 import { snapToTen } from './displayGeometry'
 import { APP_NAME, DEFAULT_WIDGET_BOUNDS, MIN_WIDGET_HEIGHT, MIN_WIDGET_WIDTH } from '../shared/constants'
 import {
@@ -193,6 +198,8 @@ let desktopQuickEditContext: DesktopQuickEditContext = {
   eventsHidden: false
 }
 let panelWindowManager: PanelWindowManager | null = null
+let blockingPanelsOpen = false
+let desktopShellWatch: ReturnType<typeof setInterval> | null = null
 /** Period toolbar footprints for WorkerW embedded click → action (stay embedded). */
 let clickForwardHitZones: ClickForwardClientZone[] = []
 
@@ -320,6 +327,7 @@ function isForeignClickAtPoint(pt: { x: number; y: number }): boolean {
 
 function shouldProcessEmbeddedClickAtPoint(pt: { x: number; y: number }): boolean {
   if (isNativeDialogOpen()) return false
+  if (getWorkerEmbedIssue(mainWindow)) return false
   if (panelWindowManager?.isPointInsideAnyPanel(pt)) return false
   if (!shouldProcessEmbeddedGlobalClick(mainWindow, pt)) return false
   // Hidden helper (Neo-Desktop-Calendar.exe): skip calendar actions when click is on a desktop icon.
@@ -501,11 +509,13 @@ function broadcastMode(status: ModeStatus): void {
   }
   lastBroadcastMode = status.mode
   lastBroadcastEmbedded = status.embedded
-  mainWindow?.webContents.send('mode-changed', status)
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+    mainWindow.webContents.send('mode-changed', status)
+  }
   tray?.rebuildMenu?.()
 }
 
-function createWindow(): void {
+function createWindow(options: { recovering?: boolean } = {}): void {
   const saved = settingsStore.getSettings().widget.bounds ?? DEFAULT_WIDGET_BOUNDS
   // Prefer the monitor of the last footprint; otherwise the monitor under the cursor.
   const anchor = {
@@ -564,6 +574,9 @@ function createWindow(): void {
   )
 
   mainWindow = win
+  clickForwardHitZones = []
+  dayCellHitZones = []
+  dayDblClickExcludeZones = []
 
   win.setMinimumSize(MIN_WIDGET_WIDTH, MIN_WIDGET_HEIGHT)
 
@@ -578,7 +591,8 @@ function createWindow(): void {
   const restoreSession = (): void => {
     if (sessionRestored) return
     sessionRestored = true
-    desktopMode.restoreFromSettings()
+    if (options.recovering) desktopMode.showRecoveryWindow(win)
+    else desktopMode.restoreFromSettings()
   }
 
   win.once('ready-to-show', () => {
@@ -632,7 +646,7 @@ function createWindow(): void {
   }
 
   win.on('closed', () => {
-    mainWindow = null
+    if (mainWindow === win) mainWindow = null
   })
 }
 
@@ -687,14 +701,17 @@ function registerIpc(): void {
   ipcMain.on('set-window-mode-hit-zone', () => undefined)
   ipcMain.on('set-header-hit-zone', () => undefined)
   ipcMain.on('set-wake-hit-zones', () => undefined)
-  ipcMain.on('set-click-forward-hit-zones', (_event, zones: ClickForwardHitZone[]) => {
+  ipcMain.on('set-click-forward-hit-zones', (event, zones: ClickForwardHitZone[]) => {
+    if (event.sender !== mainWindow?.webContents) return
     clickForwardHitZones = sanitizeClickForwardHitZones(zones)
   })
-  ipcMain.on('set-day-cell-hit-zones', (_event, zones: DayCellHitZone[]) => {
+  ipcMain.on('set-day-cell-hit-zones', (event, zones: DayCellHitZone[]) => {
+    if (event.sender !== mainWindow?.webContents) return
     dayCellHitZones = sanitizeDayCellHitZones(zones)
     sendDayDblClickLog('[day-dblclick] main received zones', { count: dayCellHitZones.length })
   })
-  ipcMain.on('set-day-dblclick-exclude-zones', (_event, zones: ClientHitRect[]) => {
+  ipcMain.on('set-day-dblclick-exclude-zones', (event, zones: ClientHitRect[]) => {
+    if (event.sender !== mainWindow?.webContents) return
     dayDblClickExcludeZones = sanitizeClientHitRects(zones)
   })
   ipcMain.on('set-desktop-quick-edit-context', (_event, context: DesktopQuickEditContext) => {
@@ -1391,6 +1408,7 @@ function registerIpc(): void {
 function focusExistingInstance(): void {
   try {
     if (!desktopMode) return
+    desktopMode.setTrayHidden(false)
     if (desktopMode.getLaunchMode() === 'desktop') {
       // Keep desktop mode persisted; temporarily detach from WorkerW for interaction.
       desktopMode.suspendForInteraction()
@@ -1487,7 +1505,14 @@ function bootApp(): void {
   desktopMode = new DesktopModeController({
     getWindow: () => mainWindow,
     store: settingsStore,
-    onModeChanged: broadcastMode
+    onModeChanged: broadcastMode,
+    canAutoRetry: () => !blockingPanelsOpen && !isNativeDialogOpen(),
+    recreateRecoveryWindow: () => {
+      if (forceQuit) return
+      panelWindowManager?.closeAll({ force: true })
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy()
+      createWindow({ recovering: true })
+    }
   })
 
   registerIpc()
@@ -1566,6 +1591,7 @@ function bootApp(): void {
 
   panelWindowManager = new PanelWindowManager(() => mainWindow, {
     onPanelStackChanged: (hasOpenPanels) => {
+      blockingPanelsOpen = hasOpenPanels
       if (hasOpenPanels) shieldMainWindowWhilePanelsOpen()
       else restoreMainWindowMouseAfterPanels()
     },
@@ -1649,7 +1675,7 @@ function bootApp(): void {
     })
     toolbarClick.start()
 
-    // WorkerW-embedded: custom double-click on date cell → unlock + quick edit.
+    // WorkerW-embedded: select on press, open floating quick edit on double-click.
     const dayDblClick = new DayCellDblClickBridge({
       isArmed: () => desktopMode.isWorkerEmbedded(),
       getScreenOrigin: () => hitTestScreenOrigin(),
@@ -1657,11 +1683,17 @@ function bootApp(): void {
       getExcludeZones: () => dayDblClickExcludeZones,
       shouldProcessEmbeddedClick: (pt) => shouldProcessEmbeddedClickAtPoint(pt),
       onDebug: (msg, data) => sendDayDblClickLog(msg, data),
+      onSelectDay: (payload) => {
+        const win = mainWindow
+        if (!auth?.getUser() || !win || win.isDestroyed() || win.webContents.isDestroyed()) return
+        win.webContents.send('focus-day-cell', payload)
+      },
       onQuickEditClick: (payload) => {
         openFloatingDayQuickEdit(payload)
       }
     })
     dayDblClick.start()
+    desktopShellWatch = setInterval(() => desktopMode.checkDesktopShell(), 2_000)
   }
 
   const onDisplayChanged = (): void => {
@@ -1690,6 +1722,7 @@ function bootApp(): void {
 
 app.on('before-quit', () => {
   forceQuit = true
+  if (desktopShellWatch) clearInterval(desktopShellWatch)
   desktopMode?.persistSession()
   try {
     desktopHitHelperHost.stop()
