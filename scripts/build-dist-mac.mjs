@@ -100,7 +100,9 @@ function main() {
     )
   }
 
-  const stamp = formatTimestamp()
+  // Release tags can pin the stamp already stored in APP_BUILD_STAMP.
+  const requestedStamp = (process.env.NEO_BUILD_STAMP ?? '').trim()
+  const stamp = /^\d{6}_\d{6}$/.test(requestedStamp) ? requestedStamp : formatTimestamp()
   log(`build stamp: ${stamp}`)
 
   run(`node scripts/sync-version.mjs --stamp=${stamp}`)
