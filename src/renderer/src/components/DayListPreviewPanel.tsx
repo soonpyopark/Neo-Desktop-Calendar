@@ -1090,7 +1090,10 @@ export function DayListPreviewPanel({
 
           <div
             ref={scrollRef}
-            className="day-list-preview-table settings-scroll min-h-0 flex-1 overflow-auto"
+            className={cn(
+              'day-list-preview-table settings-scroll min-h-0 flex-1 overflow-auto',
+              onOpenDay && 'has-date-add'
+            )}
           >
             <div className="day-list-preview-row day-list-preview-row--head">
               <div className="day-list-preview-date">날짜</div>
@@ -1118,22 +1121,21 @@ export function DayListPreviewPanel({
                       title={onOpenDay ? '더블클릭: 이 날짜에 새 일정 추가' : undefined}
                       onDoubleClick={onOpenDay ? () => onOpenDay(row.dayKey) : undefined}
                     >
-                      <span className="day-list-preview-date-label">
-                        <HighlightedText parts={row.dateParts} activeIndex={activeIndex} />
-                      </span>
-                      {onOpenDay || isToday ? (
-                        <div className="day-list-preview-date-actions">
-                        {onOpenDay ? (
-                        <button type="button" className="day-list-preview-quick-action"
+                      <div className="day-list-preview-date-meta">
+                        <span className="day-list-preview-date-label">
+                          <HighlightedText parts={row.dateParts} activeIndex={activeIndex} />
+                        </span>
+                        {isToday ? <span className="day-list-preview-today-badge">오늘</span> : null}
+                      </div>
+                      {onOpenDay ? (
+                        <button type="button"
+                          className="day-list-preview-quick-action day-list-preview-icon-action day-list-preview-date-add"
                           aria-label={`${row.dayKey} 새 일정 추가`}
                           title="이 날짜에 새 일정 추가"
                           onDoubleClick={(event) => event.stopPropagation()}
                           onClick={(event) => { if (event.detail <= 1) onOpenDay(row.dayKey) }}>
                           +
                         </button>
-                        ) : null}
-                        {isToday ? <span className="day-list-preview-today-badge">오늘</span> : null}
-                        </div>
                       ) : null}
                     </div>
                     <div className="day-list-preview-content">

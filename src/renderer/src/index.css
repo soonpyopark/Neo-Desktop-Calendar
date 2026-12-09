@@ -1458,8 +1458,13 @@ input[type='search']::-ms-clear,
 
 .day-list-preview-row {
   display: grid;
-  grid-template-columns: min(clamp(5.25rem, 19%, 9rem), 36%) minmax(0, 1fr);
+  --day-list-date-column: min(clamp(5.25rem, 19%, 9rem), 36%);
+  grid-template-columns: var(--day-list-date-column) minmax(0, 1fr);
   border-bottom: 1px solid var(--day-list-grid-border);
+}
+
+.day-list-preview-table.has-date-add .day-list-preview-row {
+  --day-list-date-column: min(clamp(8.25rem, 19%, 9rem), 44%);
 }
 
 .day-list-preview-row--head {
@@ -1479,9 +1484,7 @@ input[type='search']::-ms-clear,
 
 .day-list-preview-date {
   display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  align-items: center;
+  align-items: flex-start;
   min-width: 0;
   gap: 0.25rem;
   padding: 0.375rem 0.5rem;
@@ -1503,10 +1506,21 @@ input[type='search']::-ms-clear,
   background: color-mix(in srgb, var(--gcal-blue) 8%, transparent);
 }
 
-.day-list-preview-date-actions {
-  display: inline-flex;
+.day-list-preview-date-meta {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
+  min-width: 0;
+}
+
+.day-list-preview-date.is-openable .day-list-preview-date-meta {
+  min-height: 1.625rem;
+}
+
+.day-list-preview-date-add {
+  flex: none;
 }
 
 .day-list-preview-today-badge {

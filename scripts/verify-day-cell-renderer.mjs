@@ -144,7 +144,8 @@ async function mountFixture() {
     root.render(React.createElement(AppDialogProvider, null, React.createElement(
       AttachmentViewerProvider, null, React.createElement(DayListPreviewPanel, {
         open: true, surface, store: data, year: 2026, month: 8,
-        onOpenDay: noop, onOpenEvent: (id) => { fixture.editedEventId = id }, onClose: noop
+        onOpenDay: (dayKey) => { fixture.addedDayKey = dayKey },
+        onOpenEvent: (id) => { fixture.editedEventId = id }, onClose: noop
       })
     )))
   }
@@ -649,9 +650,22 @@ async function exercisePreview() {
   await waitForMonth('2026년 9월', 'today did not return to the current month')
   await settle()
   const date = document.querySelector('[data-day-key="2026-09-15"]')
-  const plus = date.querySelector('[aria-label="2026-09-15 새 일정 추가"]').getBoundingClientRect()
+  const dateCell = date.querySelector('.day-list-preview-date')
+  const addButton = date.querySelector('[aria-label="2026-09-15 새 일정 추가"]')
+  const plus = addButton.getBoundingClientRect()
+  const label = date.querySelector('.day-list-preview-date-label').getBoundingClientRect()
   const today = date.querySelector('.day-list-preview-today-badge').getBoundingClientRect()
-  assert(today.left >= plus.right && today.top < plus.bottom, 'Today badge is not beside the add button')
+  const weekend = document.querySelector('[data-day-key="2026-09-12"]')
+  const weekendAdd = weekend.querySelector('.day-list-preview-date-add')
+  assert(label.right <= today.left && today.right <= plus.left && today.top < label.bottom &&
+    today.bottom > label.top, 'expected date, Today badge, and add button in order at 320px')
+  const rightEdge = dateCell.getBoundingClientRect().right - parseFloat(getComputedStyle(dateCell).paddingRight)
+  assert(Math.abs(plus.right - rightEdge) <= 1 && plus.right === weekendAdd.getBoundingClientRect().right &&
+    plus.width >= 26 && plus.height >= 26, 'add button is not aligned at the right edge on all date rows')
+  addButton.click()
+  assert(fixture.addedDayKey === '2026-09-15', 'Today add button opened the wrong date')
+  weekendAdd.click()
+  assert(fixture.addedDayKey === '2026-09-12', 'weekend add button opened the wrong date')
   assert(date.querySelector('.day-list-preview-details'), 'event details should start expanded')
   const counts = date.querySelector('.day-list-preview-detail-counts')
   const edit = date.querySelector('[aria-label="Preview fixture 편집"]')
@@ -688,7 +702,7 @@ async function exercisePreview() {
   assert(editTarget.width >= 26 && editTarget.height >= 26, 'pencil sizing reduced the edit target')
   edit.click()
   assert(window.boundaryFixture.editedEventId === 'fixture', 'edit icon did not open the editor')
-  return 'Verified preview navigation, the Today badge, and attachment/link/disclosure/edit order.'
+  return 'Verified preview navigation, right-aligned date add buttons, the Today badge, and event action order.'
 }
 
 async function exercisePreviewSkin() {
