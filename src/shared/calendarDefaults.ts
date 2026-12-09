@@ -7,6 +7,7 @@ import type {
   TagRecord
 } from './calendarTypes'
 import { DEFAULT_HEADER_TITLE } from './headerTitle'
+import { DEFAULT_EVENT_TEXT_OPTIONS } from './eventLayoutMetrics'
 import { DEFAULT_STORE_BACKUP } from './storeBackup'
 
 export const HOLIDAYS_KR_CALENDAR_ID = 'holidays-kr'
@@ -116,16 +117,13 @@ export function createDefaultSettings(): StoreSettings {
       roundedCorners: false,
       headerTitle: { ...DEFAULT_HEADER_TITLE },
       dayListSortDesc: true,
-      eventDensity: 1,
-      eventLetterSpacing: -0.06,
-      eventLetterWidth: 0.88,
+      ...DEFAULT_EVENT_TEXT_OPTIONS,
       colorScheme: 'light',
       accentColor: DEFAULT_ACCENT_COLOR,
       skin: { light: {}, dark: {} },
       runAtStartup: true,
       eventsHidden: false,
-      completedHidden: false,
-      headerCollapsed: false
+      completedHidden: false
     },
     holidaysKr: {
       serviceKey: '',

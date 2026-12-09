@@ -1,0 +1,834 @@
+/**
+ * Exercise the real month grid and portrait preview with an isolated IPC recorder.
+ * With the local Vite server running: npx --no-install electron scripts/verify-day-cell-renderer.mjs
+ */
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { app, BrowserWindow } from 'electron'
+
+const profile = mkdtempSync(join(tmpdir(), 'neo-month-boundary-'))
+app.setPath('userData', profile)
+app.on('window-all-closed', () => {})
+app.on('quit', () => {
+  try { rmSync(profile, { recursive: true, force: true }) } catch { /* Chromium may hold a lock */ }
+})
+
+async function mountFixture() {
+  const entry = await (await fetch(document.querySelector('script[src*=panelMain]').src)).text()
+  const locate = (name) => entry.match(new RegExp(`from "([^"]*/deps/${name}\\.js\\?[^"]+)"`))[1]
+  const React = (await import(locate('react'))).default
+  const { createRoot } = (await import(locate('react-dom_client'))).default
+  const gridSource = await (await fetch('/src/components/CalendarGrid.tsx')).text()
+  const { CalendarGrid } = await import('/src/components/CalendarGrid.tsx')
+  const { DayListPreviewPanel } = await import('/src/components/DayListPreviewPanel.tsx')
+  const { DayQuickEditPopover } = await import('/src/components/DayQuickEditPopover.tsx')
+  const { AppDialogProvider } = await import('/src/components/AppDialogProvider.tsx')
+  const { AttachmentViewerProvider } = await import('/src/components/AttachmentViewerProvider.tsx')
+  const { applyThemeFromStoreSettings } = await import('/src/lib/colorScheme.ts')
+  const hook = await (await fetch('/src/hooks/useCalendarStore.ts')).text()
+  const defaultsUrl = hook.match(/from "([^"]*\/shared\/calendarDefaults\.ts[^"]*)"/)[1]
+  const { createEmptySnapshot } = await import(defaultsUrl)
+  const sharedUrl = (file) => new URL(file, new URL(defaultsUrl, location.href))
+  const viewOptions = await import(sharedUrl('./viewOptionsBySurface.ts'))
+  const { skinPresetsFor } = await import(sharedUrl('./calendarSkin.ts'))
+  const { DEFAULT_EVENT_TEXT_OPTIONS } = await import(sharedUrl('./eventLayoutMetrics.ts'))
+  const hit = await import(gridSource.match(/from "([^"]*dayCellHitTest\.ts[^"]*)"/)[1])
+  await import('/src/index.css')
+  const NativeDate = Date
+  window.Date = class extends NativeDate {
+    constructor(...args) { super(...(args.length ? args : [2026, 8, 15, 12])) }
+  }
+  const store = createEmptySnapshot()
+  store.settings.viewOptions.weekStartsOnSunday = true
+  store.settings.ownerName = 'fixture'
+  const fixture = window.boundaryFixture = { opened: [], approved: [], zones: [], revision: 0, hit }
+  fixture.applyThemeFromStoreSettings = applyThemeFromStoreSettings
+  fixture.viewOptions = viewOptions
+  fixture.skinPresetsFor = skinPresetsFor
+  fixture.createEmptySnapshot = createEmptySnapshot
+  fixture.logoutCalls = 0
+  const storeListeners = new Set()
+  fixture.readViewOptions = (surface) =>
+    viewOptions.projectViewOptionsForClient(store.settings, surface).viewOptions
+  fixture.setViewOptions = (patch, surface = 'native') => {
+    store.settings = viewOptions.applyViewOptionsPatch(store.settings, patch, surface)
+    for (const listener of storeListeners) listener()
+  }
+  const snapshot = () => ({
+    ...store,
+    settings: viewOptions.projectViewOptionsForClient(store.settings, 'native')
+  })
+  const noop = () => {}
+  window.neoCalendar = {
+    supportsDesktopEmbed: true,
+    resetWindowSize: async () => {
+      fixture.sizeResets = (fixture.sizeResets ?? 0) + 1
+      fixture.setViewOptions(DEFAULT_EVENT_TEXT_OPTIONS)
+    },
+    getCalendarStore: async () => snapshot(),
+    getDataRoot: async () => 'fixture',
+    patchStoreSettings: async ({ viewOptions: options, ...patch }) => {
+      store.settings = { ...store.settings, ...patch }
+      if (options) fixture.setViewOptions(options)
+      return snapshot()
+    },
+    logout: () => {
+      fixture.logoutCalls += 1
+      return new Promise((resolve) => { fixture.finishLogout = resolve })
+    },
+    listCalendarEvents: async () => [],
+    onStoreChanged: (callback) => {
+      storeListeners.add(callback)
+      return () => storeListeners.delete(callback)
+    },
+    setClickForwardHitZones: (zones) => { fixture.toolbarZones = zones },
+    setDayDblClickExcludeZones: noop,
+    setDesktopQuickEditContext: noop,
+    setIgnoreMouse: noop,
+    setDayCellHitZones: (zones, revision) => Object.assign(fixture, { zones, revision }),
+    onCheckEmbeddedDayQuickEdit: (callback) => {
+      fixture.check = callback
+      return noop
+    },
+    onToolbarClick: (callback) => {
+      fixture.clickToolbar = (action) => callback({ action })
+      return noop
+    },
+    confirmEmbeddedDayQuickEdit: (id) => fixture.approved.push(id),
+    openPanelWindow: async (request) => {
+      fixture.opened.push(request.dateKey)
+      return true
+    },
+    focusForTextInput: noop
+  }
+  const node = document.createElement('div')
+  document.getElementById('root').hidden = true
+  document.documentElement.classList.remove('neo-panel-window')
+  node.style.cssText = 'position:fixed;inset:0;z-index:1'
+  document.body.prepend(node)
+  const root = createRoot(node)
+  fixture.resizeCalendar = (width) => {
+    node.style.width = width ? `${width}px` : ''
+    window.dispatchEvent(new Event('resize'))
+  }
+  fixture.render = (mode, embedded) => root.render(
+    React.createElement(AppDialogProvider, null, React.createElement(AttachmentViewerProvider, null,
+      React.createElement(CalendarGrid, {
+        mode, embedded, user: { loginId: 'fixture', displayName: 'Fixture', role: 'super_admin' },
+        settings: null, onUserChange: noop, onModeChange: noop, onSettingsSaved: noop
+      })
+    ))
+  )
+  fixture.renderPreview = (surface = 'floating') => {
+    const data = createEmptySnapshot()
+    data.calendars = [{ id: 'fixture', visible: true, name: 'Fixture', color: '#039be5' }]
+    data.events = [{
+      id: 'fixture', calendarId: 'fixture', title: 'Preview fixture',
+      allDay: true, startDate: '2026-09-15', endDate: '2026-09-15',
+      description: 'First line.\nSearchDetailNeedle',
+      attachments: [{ id: 'file', name: 'notes.txt', storedName: 'file.txt', mime: 'text/plain' }],
+      links: [{ id: 'link', url: 'https://example.com', title: 'Preview link' }]
+    }, ...['2026-09-12', '2026-09-13'].map((day) => ({
+      id: day, calendarId: 'fixture', title: 'Weekend fixture',
+      allDay: true, startDate: day, endDate: day
+    }))]
+    fixture.previewMonthLoaded = false
+    window.neoCalendar.listCalendarEvents = async () => {
+      fixture.previewMonthLoaded = true
+      return data.events
+    }
+    document.documentElement.classList.toggle('neo-panel-window', surface === 'floating')
+    node.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:560px;z-index:1'
+    root.render(React.createElement(AppDialogProvider, null, React.createElement(
+      AttachmentViewerProvider, null, React.createElement(DayListPreviewPanel, {
+        open: true, surface, store: data, year: 2026, month: 8,
+        onOpenDay: noop, onOpenEvent: (id) => { fixture.editedEventId = id }, onClose: noop
+      })
+    )))
+  }
+  fixture.renderQuickEdit = (surface) => {
+    document.documentElement.classList.remove('neo-panel-window')
+    document.documentElement.classList.toggle('neo-quick-edit-window', surface === 'floating')
+    node.style.cssText = 'position:fixed;inset:0;z-index:1'
+    root.render(React.createElement(AppDialogProvider, null, React.createElement(
+      AttachmentViewerProvider, null, React.createElement(DayQuickEditPopover, {
+        key: surface, surface, dateKey: '2026-09-15', date: new Date(2026, 8, 15),
+        anchorRect: null, events: [], tags: [], calendars: store.calendars,
+        onCreate: noop, onToggleCompleted: noop, onDayColorChange: noop,
+        onClose: () => { fixture.closedQuickEdit = true }
+      })
+    )))
+  }
+  fixture.render('window', false)
+  const paint = () => new Promise((resolve) => setTimeout(resolve, 25))
+  for (let i = 0; i < 10; i += 1) await paint()
+}
+
+async function exerciseFixture() {
+  const f = window.boundaryFixture
+  const grid = document.querySelector('.month-body')
+  const clip = f.hit.getDayGridViewport(grid, grid.closest('.neo-cal-shell'))
+  const cell = (date) => grid.querySelector(`.day-cell[data-date-key="${date}"]`)
+  const allowed = ['2026-08-30', '2026-08-31', '2026-10-01', '2026-10-02', '2026-10-03']
+  const hidden = ['2026-08-29', '2026-10-04']
+  const assert = (condition, message) => { if (!condition) throw Error(message) }
+  const pointFor = (date) => {
+    const r = f.hit.getVisibleDayCellRect(cell(date), clip)
+    assert(r, `${date} should be visible`)
+    return { x: Math.floor(r.x + r.width / 2), y: Math.floor(r.y + r.height / 2) }
+  }
+  const emit = (date, name, detail) => {
+    const point = pointFor(date)
+    const target = document.elementFromPoint(point.x, point.y)
+    assert(f.hit.visibleDayCellAtPoint(point.x, point.y)?.dataset.dateKey === date,
+      `${date} at ${point.x},${point.y} instead hits ${target?.className}`)
+    target.dispatchEvent(new MouseEvent(name, {
+      bubbles: true, button: 0, detail, clientX: point.x, clientY: point.y
+    }))
+  }
+  const paint = () => new Promise((resolve) => setTimeout(resolve, 25))
+  for (const date of hidden) {
+    assert(!f.hit.getVisibleDayCellRect(cell(date), clip), `${date} should be clipped`)
+  }
+  for (const date of allowed) {
+    emit(date, 'mousedown', 1)
+    emit(date, 'mousedown', 2)
+    emit(date, 'dblclick', 2)
+    await paint()
+  }
+  assert(f.opened.join() === allowed.join(), `window mode opened: ${f.opened.join()}`)
+  emit(allowed[0], 'mousedown', 1)
+  emit(allowed[1], 'mousedown', 2)
+  emit(allowed[1], 'dblclick', 2)
+  assert(f.opened.length === allowed.length, 'window mode accepted a cross-cell gesture')
+  f.render('desktop', true)
+  for (let i = 0; i < 10; i += 1) await paint()
+  for (const date of hidden) {
+    assert(!f.zones.some((zone) => zone.dateKey === date), `WorkerW published hidden date ${date}`)
+  }
+  const rev = f.revision
+  assert(rev > 0, 'WorkerW did not publish hit zones')
+  const embeddedPoint = (date) => {
+    const z = f.zones.find((zone) => zone.dateKey === date)
+    assert(z, `WorkerW did not publish visible date ${date}`)
+    return { x: Math.floor(z.x + z.width / 2), y: Math.floor(z.y + z.height / 2) }
+  }
+  for (const [id, dateKey] of allowed.entries()) {
+    const point = embeddedPoint(dateKey)
+    f.check({ id, revision: rev, dateKey, first: point, second: point })
+  }
+  const first = embeddedPoint(allowed[0]), second = embeddedPoint(allowed[1])
+  f.check({ id: 20, revision: rev, dateKey: allowed[0], first, second })
+  f.check({ id: 21, revision: rev - 1, dateKey: allowed[0], first, second: first })
+  assert(f.approved.join() === '0,1,2,3,4', `WorkerW-approved checks: ${f.approved.join()}`)
+  return 'Verified five adjacent dates, clipped weeks, cross-cell presses, and stale WorkerW checks.'
+}
+
+async function exerciseCollapsedHeader() {
+  const f = window.boundaryFixture
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 120))
+  const assert = (condition, message) => { if (!condition) throw Error(message) }
+  const header = document.querySelector('[data-shell-chrome="header"]')
+  const brand = header.querySelector('.app-chrome-brand')
+  const brandLabel = brand.querySelector('.app-chrome-brand-label')
+  const action = (name) => header.querySelector(`[data-toolbar-action="${name}"]`)
+  const rect = (element) => element.getBoundingClientRect()
+  const centerY = (element) => rect(element).top + rect(element).height / 2
+  const appRegion = (element) => {
+    const style = getComputedStyle(element)
+    return style.getPropertyValue('app-region') || style.getPropertyValue('-webkit-app-region')
+  }
+  const assertBrand = (embedded) => {
+    assert(!brand.querySelector('a, button, [data-toolbar-action], [tabindex]') && !action('reload'),
+      'the app name and version should be plain text, not a reload control')
+    if (embedded) {
+      assert(appRegion(brand) !== 'drag' && !f.toolbarZones.some((zone) => zone.action === 'reload'),
+        'the embedded app name should not have a drag region or a WorkerW reload zone')
+    } else {
+      assert(appRegion(brand) === 'drag' && appRegion(brandLabel) !== 'no-drag',
+        'the app name and version should participate in native window dragging')
+      assert(appRegion(action('search')) === 'no-drag', 'window drag region should not swallow toolbar clicks')
+    }
+  }
+  const waitForEventText = async ([density, spacing, width], message) => {
+    const matches = () => {
+      const style = getComputedStyle(document.querySelector('.month-view'))
+      return style.getPropertyValue('--event-density') === density &&
+        style.getPropertyValue('--event-letter-spacing') === spacing &&
+        style.getPropertyValue('--event-letter-width') === width
+    }
+    for (let i = 0; i < 15 && !matches(); i += 1) await settle()
+    assert(matches(), message)
+  }
+  const press = async (embedded) => {
+    if (embedded) f.clickToolbar('toggle-header')
+    else action('toggle-header').click()
+    await settle()
+  }
+  const controls = ['prev-year', 'search', 'day-list-preview', 'reset-window-size', 'toggle-header', 'auth-toggle']
+  f.resizeCalendar(1660)
+  f.setViewOptions({ eventDensity: 0.9, eventLetterSpacing: -0.02, eventLetterWidth: 0.8 }, 'browser')
+  const browserBefore = JSON.stringify(f.readViewOptions('browser'))
+  for (const [mode, embedded] of [['window', false], ['desktop', true]]) {
+    f.render(mode, embedded)
+    f.setViewOptions({ eventDensity: 1.2, eventLetterSpacing: 0.04, eventLetterWidth: 1.08 })
+    await waitForEventText(['1.2', '0.04em', '1.08'], `${mode} did not render the custom event text`)
+    const nativeBefore = f.readViewOptions('native')
+    const expandedTitle = header.querySelector('.app-chrome-header-title')
+    const expandedHeight = rect(header).height
+    const row = header.querySelector('.header-period-row')
+    const buttons = controls.map(action)
+    assertBrand(embedded)
+    assert(expandedTitle && Math.abs(centerY(expandedTitle) - centerY(action('auth-toggle'))) <= 1,
+      'expanded personal title is not in the top row')
+    assert(rect(row).top >= rect(action('auth-toggle')).bottom, 'expanded toolbar should occupy a second row')
+    assert(action('enter-window').nextElementSibling === action('reset-window-size'),
+      'size reset is not next to the window mode controls')
+    const resets = f.sizeResets ?? 0
+    if (embedded) {
+      assert(f.toolbarZones.some((zone) => zone.action === 'reset-window-size'),
+        'WorkerW did not publish the size reset button')
+      f.clickToolbar('reset-window-size')
+    } else {
+      action('reset-window-size').click()
+    }
+    await waitForEventText(['1', '-0.06em', '0.88'], `${mode} reset did not refresh the event text`)
+    assert(f.sizeResets === resets + 1, `${mode} size reset did not call the native API`)
+    assert(JSON.stringify(f.readViewOptions('native')) === JSON.stringify({
+      ...nativeBefore, eventDensity: 1, eventLetterSpacing: -0.06, eventLetterWidth: 0.88
+    }), `${mode} reset did not preserve unrelated native preferences`)
+    assert(JSON.stringify(f.readViewOptions('browser')) === browserBefore,
+      `${mode} reset changed browser preferences`)
+    await press(embedded)
+    assert(!header.querySelector('.app-chrome-header-title') && rect(header).height < expandedHeight,
+      'fold should remove the personal title and shorten the header')
+    assert(document.querySelector('[data-shell-chrome="footer"]'), 'fold unexpectedly hid the footer')
+    assert(buttons.every((button, i) => button === action(controls[i])),
+      'fold removed or replaced a persistent header button')
+    assertBrand(embedded)
+    const centers = [brand, ...buttons].map(centerY)
+    assert(Math.max(...centers) - Math.min(...centers) <= 1, 'folded controls are not vertically aligned')
+    assert(rect(brand).right <= rect(row).left &&
+      rect(row).right <= rect(action('auth-toggle')).left, 'folded toolbar overlaps brand or auth')
+    if (embedded) {
+      for (const name of controls) {
+        const zones = f.toolbarZones.filter((zone) => zone.action === name)
+        const bounds = rect(action(name))
+        assert(zones.length === 1 && zones[0].y === Math.round(bounds.top),
+          `WorkerW did not publish the updated folded position for ${name}`)
+      }
+      assert(!f.toolbarZones.some((zone) => zone.action === 'edit-header-title'),
+        'WorkerW kept a hit zone for the hidden title')
+      for (const width of [1660, 560, 320]) {
+        f.resizeCalendar(width)
+        await settle()
+        const [name, version] = brandLabel.querySelectorAll('span')
+        assert(name.textContent === 'Neo Desktop Calendar' && /^v\d+\.\d+\.\d+\.\d+$/.test(version.textContent),
+          'folded header is missing the full app name or version')
+        assert(name.scrollWidth <= name.clientWidth + 1 &&
+          rect(name).left >= rect(header).left && rect(version).right <= rect(action('auth-toggle')).left,
+        `folded app name or version clipped at ${width}px`)
+      }
+    }
+    f.resizeCalendar(560)
+    await settle()
+    const scroller = row.querySelector('.header-period-scroll')
+    const pressArrow = async (direction) => {
+      const arrow = action(`period-scroll-${direction}`)
+      assert(arrow, `missing ${direction} arrow in ${mode}`)
+      const bounds = rect(arrow)
+      const x = bounds.left + bounds.width / 2
+      const y = bounds.top + bounds.height / 2
+      const clip = rect(scroller)
+      assert(direction === 'next' ? bounds.left >= clip.right : bounds.right <= clip.left,
+        `${direction} arrow covers the scrollable menu`)
+      assert(document.elementFromPoint(x, y)?.closest('button') === arrow, `can't hit ${direction} arrow`)
+      if (embedded) {
+        assert(f.toolbarZones.some((zone) => zone.action === `period-scroll-${direction}` &&
+          zone.x <= x && x < zone.x + zone.width && zone.y <= y && y < zone.y + zone.height),
+        `WorkerW did not publish the ${direction} arrow`)
+        f.clickToolbar(`period-scroll-${direction}`)
+      } else {
+        arrow.click()
+      }
+      await settle()
+    }
+    assert(scroller.scrollWidth > scroller.clientWidth, 'narrow folded header should offer horizontal scrolling')
+    assert(rect(row).right <= rect(action('auth-toggle')).left, 'narrow toolbar overlays auth')
+    const start = scroller.scrollLeft
+    await pressArrow('next')
+    assert(scroller.scrollLeft > start, `${mode} right arrow did not scroll the toolbar`)
+    const afterNext = scroller.scrollLeft
+    await pressArrow('prev')
+    assert(scroller.scrollLeft < afterNext, `${mode} left arrow did not scroll the toolbar`)
+    if (embedded) {
+      assert(!f.toolbarZones.some((zone) => zone.action === 'toggle-header'),
+        'WorkerW exposed the clipped unfold button')
+      scroller.scrollLeft = scroller.scrollWidth
+      scroller.dispatchEvent(new Event('scroll'))
+      await settle()
+      assert(f.toolbarZones.some((zone) => zone.action === 'toggle-header'),
+        'unfold button cannot be reached after scrolling')
+    }
+    f.resizeCalendar(1660)
+    await settle()
+    assert(!action('period-scroll-prev') && !action('period-scroll-next'),
+      'scroll arrows should disappear when all controls fit')
+    await press(embedded)
+    assert(header.querySelector('.app-chrome-header-title')?.textContent === expandedTitle.textContent
+      && rect(header).height === expandedHeight, 'unfold did not restore the title and two-row header')
+  }
+  f.resizeCalendar()
+  await settle()
+  return 'Verified plain draggable branding, size and text reset, compact header alignment, and WorkerW hit zones.'
+}
+
+async function exerciseHeaderSettings() {
+  const f = window.boundaryFixture
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 120))
+  const assert = (condition, message) => { if (!condition) throw Error(message) }
+  const { projectViewOptionsForClient, applyViewOptionsPatch } = f.viewOptions
+  const settings = f.createEmptySnapshot().settings
+  const title = { ...settings.viewOptions.headerTitle, text: '나의 일정 📅', color: '#563a9e', fontSizePx: 23 }
+  settings.viewOptionsBySurface = {
+    native: { headerTitle: title, headerCollapsed: true },
+    browser: { headerTitle: title, headerCollapsed: false }
+  }
+  const projected = (store, surface) => projectViewOptionsForClient(store, surface).viewOptions
+  const native = projected(settings, 'native')
+  assert(!native.headerTitle.enabled && native.headerTitle.text === title.text &&
+    native.headerTitle.color === title.color && native.headerTitle.fontSizePx === title.fontSizePx &&
+    !('headerCollapsed' in native), 'legacy fold did not preserve the hidden custom title')
+  assert(projected(settings, 'browser').headerTitle.enabled, 'migration changed the other surface')
+  const unfolded = applyViewOptionsPatch(settings, { headerTitle: title }, 'native')
+  assert(projected(unfolded, 'native').headerTitle.enabled, 'legacy fold overrode the new shared preference')
+  const flat = f.createEmptySnapshot().settings
+  flat.viewOptions = { ...flat.viewOptions, headerCollapsed: true }
+  delete flat.viewOptionsBySurface
+  assert(['native', 'browser'].every((surface) => !projected(flat, surface).headerTitle.enabled),
+    'legacy flat fold was not migrated')
+
+  f.render('desktop', false)
+  f.resizeCalendar(1660)
+  await settle()
+  const action = (name) => document.querySelector(`[data-toolbar-action="${name}"]`)
+  action('settings').click()
+  await settle()
+  const checkbox = [...document.querySelectorAll('.settings-panel-shell label')]
+    .find((label) => label.textContent.includes('캘린더 제목 표시'))?.querySelector('input')
+  const shown = () => Boolean(document.querySelector('.app-chrome-header-title'))
+  const fold = () => document.querySelector('.neo-cal-shell').classList.contains('is-header-collapsed')
+  assert(checkbox?.checked && shown() && !fold(), 'settings checkbox should match the expanded header')
+  const original = (await window.neoCalendar.getCalendarStore()).settings.viewOptions.headerTitle
+  checkbox.click()
+  await settle()
+  assert(!checkbox.checked && !shown() && fold(), 'settings checkbox did not collapse the header')
+  action('toggle-header').click()
+  await settle()
+  assert(checkbox.checked && shown() && !fold(), 'unfold did not check the settings option')
+  action('toggle-header').click()
+  await settle()
+  assert(!checkbox.checked && !shown() && fold(), 'fold did not uncheck the settings option')
+  const saved = (await window.neoCalendar.getCalendarStore()).settings.viewOptions.headerTitle
+  assert(JSON.stringify(saved) === JSON.stringify({ ...original, enabled: false }),
+    'fold should persist visibility without changing the configured title')
+  checkbox.click()
+  await settle()
+  assert(checkbox.checked && shown() && !fold(), 'settings checkbox did not restore the title')
+  document.querySelector('.settings-panel-shell [aria-label="설정 닫기"]').click()
+  f.resizeCalendar()
+  f.render('desktop', true)
+  await settle()
+  return 'Verified legacy title migration and two-way synchronization between settings and the header.'
+}
+
+async function exerciseSkinPresets() {
+  const f = window.boundaryFixture
+  const assert = (condition, message) => { if (!condition) throw Error(message) }
+  const waitFor = async (condition, message) => {
+    for (let i = 0; i < 40 && !condition(); i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert(condition(), message)
+  }
+  const previous = f.readViewOptions('native')
+  const browserSkin = JSON.stringify(f.readViewOptions('browser').skin)
+  const grid = () => document.querySelector('.settings-panel-shell .skin-preset-grid')
+  const option = (label) => [...grid().children].find((item) => item.textContent === label)
+  const isSelected = (label) => option(label)?.getAttribute('aria-selected') === 'true'
+  const rgb = (hex) => `rgb(${[1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16)).join(', ')})`
+  const selectScheme = async (scheme) => {
+    const label = scheme === 'dark' ? '다크' : '라이트'
+    const radio = [...document.querySelectorAll('.settings-panel-shell input[name="colorScheme"]')]
+      .find((input) => input.closest('label').textContent.trim() === `${label} 모드`)
+    radio.click()
+    await waitFor(() => grid()?.getAttribute('aria-label') === `${label} 스킨 프리셋`,
+      `${scheme} presets did not load`)
+  }
+  const verifyGrid = (scheme) => {
+    const presets = f.skinPresetsFor(scheme)
+    assert(presets.length === 21 && new Set(presets.map(({ id }) => id)).size === 21 &&
+      grid().children.length === 21, `${scheme} settings did not show 21 unique presets`)
+    const rowSizes = () => {
+      const rows = new Map()
+      for (const card of grid().children) rows.set(card.offsetTop, (rows.get(card.offsetTop) ?? 0) + 1)
+      return [...rows.values()]
+    }
+    assert(rowSizes().join() === '7,7,7', `${scheme} presets did not form a 3×7 grid`)
+    for (const { label, tokens } of presets) {
+      const card = option(label)
+      const color = (selector) => getComputedStyle(card.querySelector(selector)).backgroundColor
+      assert(color('.skin-preset-preview-header') === rgb(tokens.headerFill) &&
+        color('.skin-preset-preview-footer') === rgb(tokens.footerFill) &&
+        color('.skin-preset-preview-days') === rgb(tokens.gridLine),
+      `${scheme} ${label} preview missing header, footer, or grid color`)
+    }
+    grid().style.maxWidth = '220px'
+    const narrow = rowSizes()
+    assert(narrow.length > 3 && narrow[0] > 1 && narrow[0] < 7 &&
+      grid().scrollWidth <= grid().clientWidth + 1, `${scheme} presets did not reflow at narrow widths`)
+    grid().style.removeProperty('max-width')
+  }
+  f.render('desktop', false)
+  const settings = () => document.querySelector('[data-toolbar-action="settings"]')
+  await waitFor(() => settings()?.closest('[data-shell-chrome="header"].interaction-ui'),
+    'inline settings toolbar did not mount')
+  settings().click()
+  await waitFor(grid, 'skin settings did not open')
+  const legends = [...document.querySelectorAll('.settings-panel-shell fieldset > legend')]
+    .map((legend) => legend.textContent.trim())
+  const themeIndex = legends.indexOf('테마')
+  assert(themeIndex !== -1 && legends.slice(themeIndex, themeIndex + 3).join() === '테마,사용자 스킨,테마 색상',
+    'skin settings should appear between theme mode and accent color')
+  const selectPreset = async (scheme, id) => {
+    const { label, tokens } = f.skinPresetsFor(scheme).find((preset) => preset.id === id)
+    option(label).click()
+    await waitFor(() => isSelected(label) &&
+      getComputedStyle(document.documentElement).getPropertyValue('--neo-header-fill').trim() === tokens.headerFill,
+    `${scheme} ${label} was not selected and applied immediately`)
+    assert(JSON.stringify(f.readViewOptions('native').skin[scheme]) === JSON.stringify(tokens),
+      `${scheme} ${label} was not persisted`)
+    return tokens
+  }
+  await selectScheme('light')
+  verifyGrid('light')
+  const light = await selectPreset('light', 'aqua')
+  await selectScheme('dark')
+  verifyGrid('dark')
+  const dark = await selectPreset('dark', 'amethyst')
+  await selectScheme('light')
+  assert(isSelected('아쿠아') &&
+    JSON.stringify(f.readViewOptions('native').skin) === JSON.stringify({ light, dark }),
+  'light and dark skin picks should be preserved independently')
+  assert(JSON.stringify(f.readViewOptions('browser').skin) === browserSkin,
+    'selecting native skins changed browser settings')
+  document.querySelector('.settings-panel-shell [aria-label="설정 닫기"]').click()
+  f.setViewOptions({ skin: previous.skin, colorScheme: previous.colorScheme })
+  f.render('desktop', true)
+  await waitFor(() => getComputedStyle(document.documentElement).getPropertyValue('--neo-header-fill').trim() !== light.headerFill,
+    'fixture skin was not restored')
+  return 'Verified theme section order, 21 presets per mode, a responsive 3×7 grid, and independent selection.'
+}
+
+async function exerciseLogoutConfirmation() {
+  const f = window.boundaryFixture
+  const settle = (ms = 70) => new Promise((resolve) => setTimeout(resolve, ms))
+  const assert = (condition, message) => { if (!condition) throw Error(message) }
+  const button = () => document.querySelector('[data-toolbar-action="auth-toggle"]')
+  const waitForLabel = async (label) => {
+    const deadline = Date.now() + 1600
+    while (button().textContent !== label && Date.now() < deadline) await settle(30)
+    assert(button().textContent === label, `logout countdown did not reach ${label}`)
+  }
+  for (const [mode, embedded] of [['window', false], ['desktop', true]]) {
+    f.render(mode, embedded)
+    const modeReady = () => document.querySelector('[data-shell-chrome="header"]')
+      .classList.contains('is-window-mode') === (mode === 'window')
+    for (let i = 0; i < 80 && !modeReady(); i += 1) await settle(25)
+    assert(modeReady(), `toolbar did not switch to ${mode}`)
+    await settle()
+    const press = async () => {
+      if (embedded) f.clickToolbar('auth-toggle')
+      else button().click()
+      await settle()
+    }
+    const calls = f.logoutCalls
+    const initialWidth = button().getBoundingClientRect().width
+    assert(initialWidth <= 80, `${mode} logout button still takes up too much space`)
+    const beforeFirstPress = Date.now()
+    await press()
+    assert(button().textContent === 'YES(3)' && f.logoutCalls === calls,
+      `${mode} first press: ${button().textContent}, calls=${f.logoutCalls - calls}, elapsed=${Date.now() - beforeFirstPress}ms`)
+    assert(button().getBoundingClientRect().width === initialWidth, 'confirmation shifted the header layout')
+    if (embedded) f.clickToolbar('today')
+    else button().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await settle()
+    assert(button().textContent === '로그아웃' && f.logoutCalls === calls,
+      `${mode} confirmation did not cancel`)
+    if (!embedded) {
+      await press()
+      await waitForLabel('YES(2)')
+      await waitForLabel('YES(1)')
+      await waitForLabel('로그아웃')
+      assert(button().textContent === '로그아웃' && f.logoutCalls === calls, 'confirmation did not expire')
+    }
+    await press()
+    await press()
+    assert(f.logoutCalls === calls + 1 && button().disabled, `${mode} second press did not start logout`)
+    assert(button().getBoundingClientRect().width === initialWidth, 'pending logout shifted the header layout')
+    await press()
+    assert(f.logoutCalls === calls + 1, 'repeated press sent another logout while the first was pending')
+    f.finishLogout()
+    await settle()
+  }
+  return 'Verified three-second YES countdown, cancellation, and pending-request protection in both modes.'
+}
+
+async function exercisePreview() {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 40))
+  const assert = (condition, message) => { if (!condition) throw Error(message) }
+  const navLabels = ['이전 연도', '이전 월', '다음 월', '다음 연도', '오늘']
+  const controls = (group) => navLabels.map((label) => group.querySelector(`[aria-label="${label}"]`))
+  const styles = (elements, props) => elements.map((element) => {
+    const computed = getComputedStyle(element)
+    return props.map((prop) => computed[prop])
+  })
+  const buttonProps = ['backgroundColor', 'borderColor', 'borderRadius', 'height', 'width', 'fontSize']
+  const titleProps = ['fontSize', 'fontWeight', 'lineHeight', 'color', 'letterSpacing']
+  const mainNav = document.querySelector('[aria-label="날짜 탐색"]')
+  const viewModes = document.querySelector('[aria-label="보기 모드"]')
+  const prevYear = mainNav.querySelector('[data-toolbar-action="prev-year"]')
+  const modes = Array.from(viewModes.querySelectorAll('button'), (button) => button.dataset.toolbarAction)
+  assert(modes.join() === 'view-year,view-week,view-month' &&
+    viewModes.getBoundingClientRect().right <= prevYear.getBoundingClientRect().left,
+  'view modes are not directly to the left of the previous-year button')
+  const viewZones = [...modes, 'prev-year'].map((action) =>
+    window.boundaryFixture.toolbarZones.find((zone) => zone.action === action))
+  assert(viewZones.every((zone, i) => zone && (!i || zone.x > viewZones[i - 1].x)),
+    'WorkerW toolbar hit zones do not follow the relocated buttons')
+  const search = document.querySelector('button[aria-label="검색"]')
+  const portrait = document.querySelector('button[aria-label="세로보기"]')
+  assert(search?.parentElement?.classList.contains('period-toolbar-group') &&
+    search.nextElementSibling === portrait,
+  'search and portrait buttons must be adjacent in the same toolbar group')
+  const mainButtons = styles(controls(mainNav), buttonProps)
+  const mainTitle = styles([mainNav.querySelector('h1')], titleProps)
+  const fixture = window.boundaryFixture
+  fixture.renderPreview()
+  // Wait for the preview's mount effects to run before exercising navigation.
+  for (let i = 0; i < 40 && !fixture.previewMonthLoaded; i += 1) await settle()
+  assert(fixture.previewMonthLoaded, 'preview did not load its first month')
+  await settle()
+  const nav = document.querySelector('.day-list-preview-navigation')
+  const previewControls = controls(nav)
+  const title = nav.querySelector('h2')
+  const menuLabels = Array.from(document.querySelectorAll('.day-list-preview-menu-tabs button'),
+    (button) => button.textContent.trim())
+  assert(menuLabels.join() === '글자크기,날짜정렬,내보내기', 'preview menu labels or order changed')
+  assert(JSON.stringify(styles(previewControls, buttonProps)) === JSON.stringify(mainButtons),
+    'preview navigation button styles differ from the main calendar')
+  assert(JSON.stringify(styles([title], titleProps)) === JSON.stringify(mainTitle),
+    'preview month title style differs from the main calendar')
+  const shell = nav.closest('.day-list-preview-shell').getBoundingClientRect()
+  for (const control of [...previewControls, title]) {
+    const rect = control.getBoundingClientRect()
+    assert(rect.left >= shell.left && rect.right <= shell.right, 'preview navigation clipped at 320px')
+  }
+  const waitForMonth = async (label, message) => {
+    const deadline = Date.now() + 1600
+    while (title.textContent !== label && Date.now() < deadline) await settle()
+    assert(title.textContent === label, `${message}; title is ${title.textContent}`)
+  }
+  previewControls[2].click()
+  await waitForMonth('2026년 10월', 'next month did not navigate')
+  previewControls[0].click()
+  await waitForMonth('2025년 10월', 'previous year did not navigate')
+  previewControls[4].click()
+  await waitForMonth('2026년 9월', 'today did not return to the current month')
+  await settle()
+  const date = document.querySelector('[data-day-key="2026-09-15"]')
+  const plus = date.querySelector('[aria-label="2026-09-15 새 일정 추가"]').getBoundingClientRect()
+  const today = date.querySelector('.day-list-preview-today-badge').getBoundingClientRect()
+  assert(today.left >= plus.right && today.top < plus.bottom, 'Today badge is not beside the add button')
+  assert(date.querySelector('.day-list-preview-details'), 'event details should start expanded')
+  const counts = date.querySelector('.day-list-preview-detail-counts')
+  const edit = date.querySelector('[aria-label="Preview fixture 편집"]')
+  const assertActionOrder = (disclosure) => {
+    assert(counts?.textContent === '첨부 1 · 링크 1', 'attachment count should precede link count')
+    assert(counts.nextElementSibling === disclosure && disclosure.nextElementSibling === edit,
+      'expected attachment, link, disclosure, then edit in the event heading')
+    const [countsRect, disclosureRect, editRect] = [counts, disclosure, edit]
+      .map((element) => element.getBoundingClientRect())
+    assert(countsRect.right <= disclosureRect.left && disclosureRect.right <= editRect.left &&
+      countsRect.top < disclosureRect.bottom && countsRect.bottom > disclosureRect.top &&
+      disclosureRect.top === editRect.top && editRect.right <= shell.right,
+      'event actions must stay in order on one line at 320px')
+  }
+  const collapse = date.querySelector('[aria-label="상세 접기"]')
+  assert(collapse?.textContent.trim() === '▴', 'collapse should show only an up triangle')
+  assertActionOrder(collapse)
+  assert(parseFloat(getComputedStyle(collapse.firstElementChild).fontSize) >
+    parseFloat(getComputedStyle(collapse).fontSize), 'triangle should be larger than the button text size')
+  collapse.click()
+  await settle()
+  assert(!date.querySelector('.day-list-preview-details'), 'details did not close')
+  const expand = date.querySelector('[aria-label="상세 펴기"]')
+  assert(expand?.textContent.trim() === '▾' && expand.title === '상세 펴기',
+    'expand should show only a down triangle and retain its tooltip')
+  assertActionOrder(expand)
+  expand.click()
+  await settle()
+  assert(date.querySelector('.day-list-preview-details'), 'details did not reopen')
+  const pencil = edit?.querySelector('svg')?.getBoundingClientRect()
+  assert(pencil?.width === 12 && pencil.height === 12 && !edit.textContent.trim(),
+    'edit should show only the 12px pencil icon')
+  const editTarget = edit.getBoundingClientRect()
+  assert(editTarget.width >= 26 && editTarget.height >= 26, 'pencil sizing reduced the edit target')
+  edit.click()
+  assert(window.boundaryFixture.editedEventId === 'fixture', 'edit icon did not open the editor')
+  return 'Verified preview navigation, the Today badge, and attachment/link/disclosure/edit order.'
+}
+
+async function exercisePreviewSkin() {
+  const fixture = window.boundaryFixture
+  const assert = (condition, message) => { if (!condition) throw Error(message) }
+  const shell = () => document.querySelector('.day-list-preview-shell')
+  const color = (selector, property = 'backgroundColor') =>
+    getComputedStyle(selector ? shell().querySelector(selector) : shell())[property]
+  const day = (date) => `[data-day-key="2026-09-${date}"] .day-list-preview-date-label`
+  const palette = () => ({
+    paper: color(),
+    header: color('.day-list-preview-header'),
+    columns: color('.day-list-preview-row--head'),
+    divider: color('[data-day-key="2026-09-15"]', 'borderBottomColor'),
+    saturday: color(day('12')),
+    sunday: color(day('13')),
+    detailBorder: color('.day-list-preview-details', 'borderTopColor'),
+    today: color('.day-list-preview-today-badge')
+  })
+  const checkContent = (scheme) => {
+    const expected = scheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(32, 33, 36)'
+    const expectedDetail = scheme === 'light' ? 'rgb(245, 245, 245)' : 'rgb(41, 42, 45)'
+    const cells = shell().querySelectorAll('[data-day-key] > .day-list-preview-content')
+    assert(cells.length > 0 && [...cells].every((cell) => getComputedStyle(cell).backgroundColor === expected),
+      `${scheme} content cells should keep their neutral background`)
+    assert(color('.day-list-preview-details') === expectedDetail,
+      `${scheme} expanded details should keep a distinct neutral background`)
+  }
+  const skin = {
+    light: {
+      weekdayFill: '#edfbea', headerFill: '#f1d2b2', gridLine: '#73429e',
+      saturdayFill: '#73bde5', sundayFill: '#e3849b'
+    },
+    dark: {
+      weekdayFill: '#222935', headerFill: '#452940', gridLine: '#9570a6',
+      saturdayFill: '#294e76', sundayFill: '#713246'
+    }
+  }
+  const apply = (colorScheme, selectedSkin) => fixture.applyThemeFromStoreSettings({
+    viewOptions: { colorScheme, skin: selectedSkin }
+  })
+  const mounted = shell()
+  let dark
+  for (const scheme of ['light', 'dark']) {
+    apply(scheme)
+    const defaults = palette()
+    checkContent(scheme)
+    apply(scheme, skin)
+    checkContent(scheme)
+    dark = palette()
+    for (const [part, paint] of Object.entries(dark)) {
+      assert(paint !== defaults[part] && paint !== 'rgba(0, 0, 0, 0)',
+        `${scheme} skin did not update ${part}: ${paint}`)
+    }
+    assert(dark.saturday !== dark.sunday && color(day('15')) === 'rgba(0, 0, 0, 0)',
+      'weekend tint must be distinct and limited to the weekend date badges')
+    assert(shell() === mounted, 'live skin updates should not replace the open preview')
+  }
+  fixture.renderPreview('inline')
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert(JSON.stringify(palette()) === JSON.stringify(dark), 'inline and floating skins differ')
+  checkContent('dark')
+  apply('light')
+  checkContent('light')
+  return 'Verified live skin updates and neutral content backgrounds in floating and inline previews.'
+}
+
+async function exerciseQuickEditEmoji() {
+  const fixture = window.boundaryFixture
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 70))
+  const assert = (condition, message) => { if (!condition) throw Error(message) }
+  const picker = () => document.querySelector('.emoji-picker-panel')
+  const press = (target, pointerType = 'mouse') => {
+    target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType }))
+    if (pointerType === 'mouse') target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    target.click()
+  }
+  for (const surface of ['inline', 'floating']) {
+    fixture.closedQuickEdit = false
+    fixture.renderQuickEdit(surface)
+    await settle()
+    const trigger = document.querySelector('.day-quick-edit [aria-label="이모지 추가"]')
+    trigger.click()
+    await settle()
+    const item = picker()?.querySelector('.emoji-picker-item')
+    assert(item, `${surface} quick edit did not open the emoji picker`)
+    press(item)
+    await settle()
+    const input = document.querySelector('.day-quick-edit-input')
+    assert(picker() && input.value, 'selecting an emoji should insert it without dismissing the picker')
+    press(input, surface === 'floating' ? 'touch' : 'mouse')
+    await settle()
+    assert(!picker() && trigger.getAttribute('aria-expanded') === 'false',
+      `${surface} click outside the emoji picker did not close it`)
+    assert(!fixture.closedQuickEdit && input.value,
+      'dismissing the picker closed quick edit or discarded its draft')
+  }
+  return 'Verified outside-click dismissal preserves the inline and floating quick-edit draft.'
+}
+
+void app.whenReady().then(async () => {
+  const timeout = setTimeout(() => {
+    console.error('Timed out waiting for the calendar renderer fixture.')
+    app.exit(1)
+  }, 55_000)
+  const win = new BrowserWindow({ width: 1200, height: 700, show: false,
+    webPreferences: { backgroundThrottling: false } })
+  try {
+    await win.loadURL('http://127.0.0.1:5173/panel.html')
+    await win.webContents.executeJavaScript(`(${mountFixture})()`)
+    const result = await win.webContents.executeJavaScript(`(${exerciseFixture})()`)
+    assert.match(result, /^Verified/)
+    console.log(result)
+    const header = await win.webContents.executeJavaScript(`(${exerciseCollapsedHeader})()`)
+    assert.match(header, /^Verified/)
+    console.log(header)
+    const logout = await win.webContents.executeJavaScript(`(${exerciseLogoutConfirmation})()`)
+    assert.match(logout, /^Verified/)
+    console.log(logout)
+    const headerSettings = await win.webContents.executeJavaScript(`(${exerciseHeaderSettings})()`)
+    assert.match(headerSettings, /^Verified/)
+    console.log(headerSettings)
+    const presets = await win.webContents.executeJavaScript(`(${exerciseSkinPresets})()`)
+    assert.match(presets, /^Verified/)
+    console.log(presets)
+    const preview = await win.webContents.executeJavaScript(`(${exercisePreview})()`)
+    assert.match(preview, /^Verified/)
+    console.log(preview)
+    const skin = await win.webContents.executeJavaScript(`(${exercisePreviewSkin})()`)
+    assert.match(skin, /^Verified/)
+    console.log(skin)
+    const emoji = await win.webContents.executeJavaScript(`(${exerciseQuickEditEmoji})()`)
+    assert.match(emoji, /^Verified/)
+    console.log(emoji)
+  } finally {
+    clearTimeout(timeout)
+    win.destroy()
+  }
+  app.exit(0)
+}).catch((error) => {
+  console.error(error)
+  app.exit(1)
+})

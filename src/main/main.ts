@@ -16,7 +16,8 @@ import { PanelWindowManager } from './panelWindowManager'
 import { DesktopOutsideClickEmbedBridge } from './desktopOutsideClickEmbedBridge'
 import {
   DayCellDblClickBridge,
-  type DayCellClientZone
+  type DayCellClientZone,
+  type EmbeddedDayDoubleClick
 } from './dayCellDblClickBridge'
 import {
   PeriodToolbarClickBridge,
@@ -49,6 +50,7 @@ import {
 } from './wallpaper'
 import { snapToTen } from './displayGeometry'
 import { APP_NAME, DEFAULT_WIDGET_BOUNDS, MIN_WIDGET_HEIGHT, MIN_WIDGET_WIDTH } from '../shared/constants'
+import { DEFAULT_EVENT_TEXT_OPTIONS } from '../shared/eventLayoutMetrics'
 import {
   CalendarWebServer,
   resolveHttpsEnabledFromStore,
@@ -94,6 +96,7 @@ import type {
   ClickForwardHitZone,
   DayCellHitZone,
   DesktopQuickEditContext,
+  EmbeddedDayQuickEditCheck,
   LaunchMode,
   ModeStatus,
   OpenDayQuickEditPayload,
@@ -109,7 +112,6 @@ import {
   EMBEDDED_FOOTER_HINT_ACTIONS,
   EMBEDDED_FOOTER_LINK_ACTIONS,
   EMBEDDED_HEADER_CHROME_ACTIONS,
-  EMBEDDED_RELOAD_CHROME_ACTIONS,
   PERIOD_TOOLBAR_ACTIONS,
   YEAR_MONTH_OPEN_ACTIONS
 } from '../shared/ipc'
@@ -153,8 +155,8 @@ function sanitizeDayCellHitZones(zones: unknown): DayCellClientZone[] {
     const width = Number(r.width)
     const height = Number(r.height)
     const dateKey = typeof r.dateKey === 'string' ? r.dateKey.trim() : ''
-    if (!dateKey || ![x, y, width, height].every(Number.isFinite)) continue
-    if (width < 1 || height < 1) continue
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || ![x, y, width, height].every(Number.isFinite)) continue
+    if (width <= 0 || height <= 0) continue
     out.push({ x, y, width, height, dateKey })
   }
   return out
@@ -190,6 +192,9 @@ const PERIOD_TOOLBAR_ACTION_IDS = new Set<string>([
 ])
 /** Visible day-cell footprints for WorkerW custom double-click → quick edit. */
 let dayCellHitZones: DayCellClientZone[] = []
+let dayCellHitRevision = 0
+let dayQuickEditCheckId = 0
+let pendingDayDoubleClick: { id: number; hit: EmbeddedDayDoubleClick; expiresAt: number } | null = null
 /** Header/shell rects where day double-click must not fire. */
 let dayDblClickExcludeZones: ClientHitRect[] = []
 /** View context for WorkerW embedded floating quick edit. */
@@ -428,6 +433,21 @@ function unlockAndOpenDayQuickEdit(payload: OpenDayQuickEditPayload): void {
 }
 
 /** WorkerW embedded: open quick edit in a top-level window above desktop icons. */
+function checkFloatingDayQuickEdit(hit: EmbeddedDayDoubleClick): void {
+  const win = mainWindow
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed() || !desktopMode.isWorkerEmbedded()) return
+  const id = ++dayQuickEditCheckId
+  pendingDayDoubleClick = { id, hit, expiresAt: Date.now() + 500 }
+  const check: EmbeddedDayQuickEditCheck = {
+    id,
+    revision: hit.revision,
+    dateKey: hit.dateKey,
+    first: hit.first,
+    second: hit.second
+  }
+  win.webContents.send('check-embedded-day-quick-edit', check)
+}
+
 function openFloatingDayQuickEdit(payload: OpenDayQuickEditPayload): void {
   const win = mainWindow
   if (!win || win.isDestroyed() || !panelWindowManager) return
@@ -481,8 +501,7 @@ function triggerEmbeddedPeriodToolbar(payload: ToolbarClickPayload): void {
     !EMBEDDED_AUTH_CHROME_ACTIONS.has(payload.action) &&
     !EMBEDDED_HEADER_CHROME_ACTIONS.has(payload.action) &&
     !EMBEDDED_FOOTER_HINT_ACTIONS.has(payload.action) &&
-    !EMBEDDED_FOOTER_LINK_ACTIONS.has(payload.action) &&
-    !EMBEDDED_RELOAD_CHROME_ACTIONS.has(payload.action)
+    !EMBEDDED_FOOTER_LINK_ACTIONS.has(payload.action)
   ) {
     return
   }
@@ -507,6 +526,7 @@ function broadcastMode(status: ModeStatus): void {
   if (enteredDesktop || enteredWindow || reembedded) {
     panelWindowManager?.closeAll({ force: true })
   }
+  if (!status.embedded) pendingDayDoubleClick = null
   lastBroadcastMode = status.mode
   lastBroadcastEmbedded = status.embedded
   if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
@@ -576,9 +596,11 @@ function createWindow(options: { recovering?: boolean } = {}): void {
   mainWindow = win
   clickForwardHitZones = []
   dayCellHitZones = []
+  dayCellHitRevision = 0
+  pendingDayDoubleClick = null
   dayDblClickExcludeZones = []
 
-  win.setMinimumSize(MIN_WIDGET_WIDTH, MIN_WIDGET_HEIGHT)
+  win.setMinimumSize(Math.min(MIN_WIDGET_WIDTH, area.width), Math.min(MIN_WIDGET_HEIGHT, area.height))
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) {
@@ -705,10 +727,22 @@ function registerIpc(): void {
     if (event.sender !== mainWindow?.webContents) return
     clickForwardHitZones = sanitizeClickForwardHitZones(zones)
   })
-  ipcMain.on('set-day-cell-hit-zones', (event, zones: DayCellHitZone[]) => {
+  ipcMain.on('set-day-cell-hit-zones', (event, zones: DayCellHitZone[], revision: number) => {
     if (event.sender !== mainWindow?.webContents) return
-    dayCellHitZones = sanitizeDayCellHitZones(zones)
-    sendDayDblClickLog('[day-dblclick] main received zones', { count: dayCellHitZones.length })
+    if (!Number.isSafeInteger(revision) || revision !== dayCellHitRevision) pendingDayDoubleClick = null
+    dayCellHitRevision = Number.isSafeInteger(revision) && revision > 0 ? revision : 0
+    dayCellHitZones = dayCellHitRevision ? sanitizeDayCellHitZones(zones) : []
+  })
+  ipcMain.on('confirm-embedded-day-quick-edit', (event, id: number) => {
+    if (event.sender !== mainWindow?.webContents || pendingDayDoubleClick?.id !== id) return
+    const { hit, expiresAt } = pendingDayDoubleClick
+    pendingDayDoubleClick = null
+    const origin = hitTestScreenOrigin()
+    if (Date.now() > expiresAt || dayCellHitRevision !== hit.revision ||
+        origin?.x !== hit.origin.x || origin?.y !== hit.origin.y ||
+        !desktopMode.isWorkerEmbedded() || !shouldProcessEmbeddedClickAtPoint(hit.screenPoint)) return
+    sendDayDblClickLog('[day-dblclick] renderer confirmed visible date', { dateKey: hit.dateKey })
+    openFloatingDayQuickEdit({ dateKey: hit.dateKey, clientX: hit.second.x, clientY: hit.second.y })
   })
   ipcMain.on('set-day-dblclick-exclude-zones', (event, zones: ClientHitRect[]) => {
     if (event.sender !== mainWindow?.webContents) return
@@ -764,6 +798,20 @@ function registerIpc(): void {
     desktopMode.enterDesktop({ intentional: true, force: false })
   )
   ipcMain.handle('enter-window', () => desktopMode.enterWindow())
+  ipcMain.handle('reset-window-size', (event) => {
+    if (event.sender !== mainWindow?.webContents) return
+    desktopMode.resetWindowSize()
+    // Discard any double-click that began at the previous screen geometry.
+    pendingDayDoubleClick = null
+    if (!auth.getUser()) return
+    try {
+      calendarStore.patchStoreSettings({ viewOptions: DEFAULT_EVENT_TEXT_OPTIONS }, null, 'native')
+    } catch (error) {
+      console.error('[reset-window-size] Failed to save event text defaults:', error)
+      throw new Error('달력 크기는 초기화했지만 일정 글자 크기·자간·장평을 저장하지 못했습니다.')
+    }
+    notifyStoreChanged()
+  })
   ipcMain.handle('get-window-bounds', () => desktopMode.getWindowBounds())
   ipcMain.handle('set-window-bounds', (_event, bounds) => desktopMode.setWindowBounds(bounds))
 
@@ -1680,6 +1728,7 @@ function bootApp(): void {
       isArmed: () => desktopMode.isWorkerEmbedded(),
       getScreenOrigin: () => hitTestScreenOrigin(),
       getZones: () => dayCellHitZones,
+      getRevision: () => dayCellHitRevision,
       getExcludeZones: () => dayDblClickExcludeZones,
       shouldProcessEmbeddedClick: (pt) => shouldProcessEmbeddedClickAtPoint(pt),
       onDebug: (msg, data) => sendDayDblClickLog(msg, data),
@@ -1688,9 +1737,7 @@ function bootApp(): void {
         if (!auth?.getUser() || !win || win.isDestroyed() || win.webContents.isDestroyed()) return
         win.webContents.send('focus-day-cell', payload)
       },
-      onQuickEditClick: (payload) => {
-        openFloatingDayQuickEdit(payload)
-      }
+      onQuickEditClick: checkFloatingDayQuickEdit
     })
     dayDblClick.start()
     desktopShellWatch = setInterval(() => desktopMode.checkDesktopShell(), 2_000)

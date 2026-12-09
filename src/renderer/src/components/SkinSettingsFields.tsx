@@ -80,7 +80,7 @@ export function SkinSettingsFields({
     <fieldset className="mt-8 border-0 p-0">
       <legend className="mb-3 text-[22px] font-normal text-gcal-heading">사용자 스킨</legend>
       <p className="mb-4 text-sm text-gcal-muted">
-        지금 화면의 {schemeLabel(effective)} 테마용 프리셋을 고르거나, 아래에서 색을 직접 바꿀 수
+        지금 화면의 {schemeLabel(effective)} 테마용 프리셋 {presets.length}개 중에서 고르거나, 아래에서 색을 직접 바꿀 수
         있어요. 라이트와 다크는 따로 저장됩니다.
       </p>
       <div className="skin-preset-grid" role="listbox" aria-label={`${schemeLabel(effective)} 스킨 프리셋`}>
@@ -101,11 +101,18 @@ export function SkinSettingsFields({
                   className="skin-preset-preview-header"
                   style={{ backgroundColor: preset.tokens.headerFill }}
                 />
-                <span className="skin-preset-preview-days">
-                  <span style={{ backgroundColor: preset.tokens.sundayFill }} />
-                  <span style={{ backgroundColor: preset.tokens.weekdayFill }} />
-                  <span style={{ backgroundColor: preset.tokens.saturdayFill }} />
+                <span
+                  className="skin-preset-preview-days"
+                  style={{ backgroundColor: preset.tokens.gridLine }}
+                >
+                  {(['sundayFill', 'weekdayFill', 'saturdayFill'] as const).map((key) => (
+                    <span key={key} style={{ backgroundColor: preset.tokens[key] }} />
+                  ))}
                 </span>
+                <span
+                  className="skin-preset-preview-footer"
+                  style={{ backgroundColor: preset.tokens.footerFill }}
+                />
               </span>
               <span className="skin-preset-name">{preset.label}</span>
             </button>

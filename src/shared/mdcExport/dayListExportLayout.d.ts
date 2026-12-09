@@ -16,6 +16,8 @@ export type DayListExportEvent = {
   line: string
   /** Title line. */
   head: string
+  /** Existing time prefix, exposed separately for the interactive preview. */
+  time: string | null
   /** 설명 / 링크 / 첨부 lines, boxed by viewers. */
   details: DayListExportDetail[]
   color: string

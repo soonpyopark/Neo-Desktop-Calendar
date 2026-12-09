@@ -52,6 +52,12 @@ export const EVENT_LETTER_WIDTH_MAX = 1.16
 export const EVENT_LETTER_WIDTH_STEP = 0.04
 export const EVENT_LETTER_WIDTH_DEFAULT = 0.88
 
+export const DEFAULT_EVENT_TEXT_OPTIONS = {
+  eventDensity: EVENT_DENSITY_DEFAULT,
+  eventLetterSpacing: EVENT_LETTER_SPACING_DEFAULT,
+  eventLetterWidth: EVENT_LETTER_WIDTH_DEFAULT
+} as const
+
 /** Clamp + snap glyph width to 0.04 steps. */
 export function normalizeEventLetterWidth(value: unknown): number {
   const n = typeof value === 'number' ? value : Number(value)

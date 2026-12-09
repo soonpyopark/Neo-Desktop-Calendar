@@ -15,6 +15,9 @@ export const navBtnClass =
 export const yearNavBtnClass =
   'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-gcal-border bg-gcal-yellow-soft text-gcal-heading transition-colors hover:bg-[#fef0c3] dark:hover:bg-gcal-surface-2'
 
+export const periodTitleClass =
+  'm-0 text-[19px] font-semibold leading-7 tracking-tight text-gcal-heading'
+
 export const viewModeIconBtnClass =
   'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-gcal-border bg-gcal-green-soft text-gcal-heading transition-colors hover:bg-[#dcefe0] dark:hover:bg-gcal-surface-2'
 

@@ -667,6 +667,7 @@ export function useCalendarStore(): UseCalendarStoreResult {
 
   const patchStoreSettings = useCallback(
     async (patch: Partial<StoreSettings>) => {
+      const previousHeaderTitle = storeRef.current?.settings.viewOptions.headerTitle
       // Optimistic: day cell colors should paint before IPC/refresh round-trip
       // (desktop mode store-changed used to briefly revert the tint).
       if (patch.dayColors) {
@@ -714,12 +715,32 @@ export function useCalendarStore(): UseCalendarStoreResult {
           return next
         })
       }
-      await runOrQueue(
-        'patch-settings',
-        () => window.neoCalendar.patchStoreSettings(patch),
-        { payload: patch },
-        (_current, result) => result as CalendarStoreSnapshot
-      )
+      try {
+        await runOrQueue(
+          'patch-settings',
+          () => window.neoCalendar.patchStoreSettings(patch),
+          { payload: patch },
+          (_current, result) => result as CalendarStoreSnapshot
+        )
+      } catch (error) {
+        const failedTitle = patch.viewOptions?.headerTitle
+        if (failedTitle && previousHeaderTitle && failedTitle !== previousHeaderTitle) {
+          setStore((current) => {
+            if (current.settings.viewOptions.headerTitle !== failedTitle) return current
+            const next = {
+              ...current,
+              settings: {
+                ...current.settings,
+                viewOptions: { ...current.settings.viewOptions, headerTitle: previousHeaderTitle }
+              }
+            }
+            storeRef.current = next
+            writeCachedHeaderTitle(previousHeaderTitle)
+            return next
+          })
+        }
+        throw error
+      }
     },
     [runOrQueue]
   )

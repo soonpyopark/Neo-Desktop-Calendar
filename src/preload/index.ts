@@ -5,6 +5,7 @@ import type {
   ClientHitRect,
   DayCellHitZone,
   DesktopQuickEditContext,
+  EmbeddedDayQuickEditCheck,
   LoginResult,
   ModeStatus,
   NeoCalendarApi,
@@ -39,6 +40,7 @@ const api: NeoCalendarApi = {
   getModeStatus: () => ipcRenderer.invoke('get-mode-status') as Promise<ModeStatus>,
   enterDesktop: () => ipcRenderer.invoke('enter-desktop') as Promise<ModeStatus>,
   enterWindow: () => ipcRenderer.invoke('enter-window') as Promise<ModeStatus>,
+  resetWindowSize: () => ipcRenderer.invoke('reset-window-size'),
   getWindowBounds: () => ipcRenderer.invoke('get-window-bounds'),
   setWindowBounds: (bounds) => ipcRenderer.invoke('set-window-bounds', bounds),
   setWindowModeHitZone: (rect: ClientHitRect | null) => {
@@ -53,8 +55,8 @@ const api: NeoCalendarApi = {
   setClickForwardHitZones: (zones: ClickForwardHitZone[]) => {
     ipcRenderer.send('set-click-forward-hit-zones', zones)
   },
-  setDayCellHitZones: (zones: DayCellHitZone[]) => {
-    ipcRenderer.send('set-day-cell-hit-zones', zones)
+  setDayCellHitZones: (zones: DayCellHitZone[], revision: number) => {
+    ipcRenderer.send('set-day-cell-hit-zones', zones, revision)
   },
   setDayDblClickExcludeZones: (zones: ClientHitRect[]) => {
     ipcRenderer.send('set-day-dblclick-exclude-zones', zones)
@@ -85,6 +87,16 @@ const api: NeoCalendarApi = {
     return () => {
       ipcRenderer.removeListener('open-day-quick-edit', handler)
     }
+  },
+  onCheckEmbeddedDayQuickEdit: (listener: (payload: EmbeddedDayQuickEditCheck) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: EmbeddedDayQuickEditCheck): void => {
+      listener(payload)
+    }
+    ipcRenderer.on('check-embedded-day-quick-edit', handler)
+    return () => ipcRenderer.removeListener('check-embedded-day-quick-edit', handler)
+  },
+  confirmEmbeddedDayQuickEdit: (id) => {
+    ipcRenderer.send('confirm-embedded-day-quick-edit', id)
   },
   onFocusDayCell: (listener: (payload: FocusDayCellPayload) => void) => {
     const handler = (

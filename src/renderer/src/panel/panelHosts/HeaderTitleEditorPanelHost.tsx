@@ -37,7 +37,10 @@ export function HeaderTitleEditorPanelHost(): ReactElement | null {
       void patchStoreSettings({
         viewOptions: {
           ...store.settings.viewOptions,
-          headerTitle: normalizeHeaderTitle({ ...next, enabled: true })
+          headerTitle: normalizeHeaderTitle({
+            ...next,
+            enabled: normalizeHeaderTitle(store.settings.viewOptions.headerTitle).enabled
+          })
         }
       }).catch(async (error) => {
         await alert(

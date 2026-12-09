@@ -6,17 +6,22 @@ import {
   attachedDisplayCount,
   captureDisplayPlacement,
   centerOnCursorDisplay,
+  defaultWidgetBoundsInWorkArea,
+  displayForBounds,
   findDisplayForPlacement,
   normalizeBoundsToDisplay,
   placementHasFingerprint,
-  resolveDisplayPlacement
+  resolveDisplayPlacement,
+  sameWidgetBounds
 } from './displayGeometry'
 import {
   clearWallpaperPin,
   getDesktopShellIdentity,
+  getWindowDipScreenBounds,
   getWorkerEmbedIssue,
   isExplorerDesktopReady,
   isWorkerEmbedded,
+  resizePinnedWallpaper,
   setAsWallpaper
 } from './wallpaper'
 import { ensureGlobalMouseHook } from './globalMouseHook'
@@ -175,13 +180,14 @@ export class DesktopModeController {
    */
   private commitFootprint(
     bounds: WidgetBounds,
-    options: { persist?: boolean; updatePreferred?: boolean } = {}
+    options: { persist?: boolean; updatePreferred?: boolean; preserveBounds?: boolean } = {}
   ): WidgetBounds {
     const updatePreferred = options.updatePreferred !== false
-    const next = normalizeBoundsToDisplay(bounds)
+    const next = options.preserveBounds || sameWidgetBounds(bounds, this.lockedBounds)
+      ? bounds : normalizeBoundsToDisplay(bounds)
     this.lockedBounds = next
     if (updatePreferred) {
-      this.preferredPlacement = captureDisplayPlacement(next)
+      this.preferredPlacement = captureDisplayPlacement(next, true)
     }
     if (options.persist !== false) {
       if (updatePreferred) {
@@ -211,14 +217,14 @@ export class DesktopModeController {
       // Do not stamp a recycled Electron id as a new fingerprint while the
       // saved placement is still id-only and topology may be incomplete.
       if (!preferred || placementHasFingerprint(preferred) || attachedDisplayCount() > 1) {
-        this.preferredPlacement = captureDisplayPlacement(resolved.bounds)
+        this.preferredPlacement = captureDisplayPlacement(resolved.bounds, true)
       } else if (!this.preferredPlacement) {
         this.preferredPlacement = preferred
       }
     } else if (!this.preferredPlacement && preferred) {
       this.preferredPlacement = preferred
     } else if (!this.preferredPlacement) {
-      this.preferredPlacement = captureDisplayPlacement(resolved.bounds)
+      this.preferredPlacement = captureDisplayPlacement(resolved.bounds, true)
     }
     return {
       bounds: resolved.bounds,
@@ -309,7 +315,8 @@ export class DesktopModeController {
 
   private configureWindowChrome(win: BrowserWindow, bounds: WidgetBounds): void {
     win.setSkipTaskbar(false)
-    win.setMinimumSize(MIN_WIDGET_WIDTH, MIN_WIDGET_HEIGHT)
+    const area = displayForBounds(bounds).workArea
+    win.setMinimumSize(Math.min(MIN_WIDGET_WIDTH, area.width), Math.min(MIN_WIDGET_HEIGHT, area.height))
     win.setResizable(true)
     win.setMovable(true)
     win.setMinimizable(true)
@@ -523,12 +530,12 @@ export class DesktopModeController {
       : centerOnCursorDisplay(DEFAULT_WIDGET_BOUNDS.width, DEFAULT_WIDGET_BOUNDS.height)
     const { bounds, matchedPreferredDisplay } = this.resolveFootprint(fallback)
     if (!this.preferredPlacement) {
-      this.preferredPlacement = captureDisplayPlacement(bounds)
+      this.preferredPlacement = captureDisplayPlacement(bounds, true)
     } else if (
       matchedPreferredDisplay &&
       (placementHasFingerprint(this.preferredPlacement) || attachedDisplayCount() > 1)
     ) {
-      this.preferredPlacement = captureDisplayPlacement(bounds)
+      this.preferredPlacement = captureDisplayPlacement(bounds, true)
     }
 
     // WorkerW desktop embed is Windows-only — macOS always restores as a normal window.
@@ -701,7 +708,7 @@ export class DesktopModeController {
     }
 
     if (matchedPreferredDisplay) {
-      this.preferredPlacement = captureDisplayPlacement(next)
+      this.preferredPlacement = captureDisplayPlacement(next, true)
       this.store.setWidget({
         launchMode: this.mode,
         bounds: next,
@@ -862,6 +869,47 @@ export class DesktopModeController {
 
   getLockedBounds(): WidgetBounds | null {
     return this.lockedBounds ? { ...this.lockedBounds } : null
+  }
+
+  resetWindowSize(): void {
+    const win = this.getWindow()
+    if (!win || win.isDestroyed() || this.attaching || this.isInputLocked() || !this.modeSwitchAllowed) {
+      throw new Error('잠시 후 크기 초기화를 다시 시도해 주세요.')
+    }
+
+    const embedded = this.isWorkerEmbedded()
+    if (this.mode === 'desktop' && !this.interactionSuspended && !embedded) {
+      throw new Error('바탕화면 고정을 확인한 후 다시 시도해 주세요.')
+    }
+    const current = embedded
+      ? getWindowDipScreenBounds(win) ?? this.lockedBounds ?? this.store.getWidgetBounds()
+      : win.getBounds()
+    const area = displayForBounds(current).workArea
+    const next = defaultWidgetBoundsInWorkArea(current, area)
+
+    this.attaching = true
+    try {
+      if (embedded) {
+        if (!resizePinnedWallpaper(win, next)) {
+          throw new Error('바탕화면에 고정된 달력의 크기를 초기화하지 못했습니다.')
+        }
+      } else {
+        win.setMinimumSize(Math.min(MIN_WIDGET_WIDTH, area.width), Math.min(MIN_WIDGET_HEIGHT, area.height))
+        win.setBounds(next)
+      }
+
+      // A temporary recovery window must not overwrite the saved desktop placement.
+      if (!this.recoveryIssue) {
+        const preferred = this.preferredPlacement ?? this.readStoredPlacement()
+        this.commitFootprint(embedded ? next : win.getBounds(), {
+          preserveBounds: true,
+          updatePreferred: !preferred || Boolean(findDisplayForPlacement(preferred, current))
+        })
+      }
+    } finally {
+      this.attaching = false
+    }
+    this.onModeChanged?.(this.getStatus())
   }
 
   setWindowBounds(bounds: WidgetBounds): WidgetBounds {

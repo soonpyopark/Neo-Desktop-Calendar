@@ -26,11 +26,12 @@ export const SURFACE_SCOPED_VIEW_OPTION_KEYS = [
   'eventLetterWidth',
   'colorScheme',
   'accentColor',
-  'skin',
-  'headerCollapsed'
+  'skin'
 ] as const satisfies ReadonlyArray<keyof SurfaceViewOptions>
 
 export type SurfaceScopedViewOptionKey = (typeof SURFACE_SCOPED_VIEW_OPTION_KEYS)[number]
+
+type LegacyViewOptions = Partial<ViewOptions> & { headerCollapsed?: boolean }
 
 const SHELL_VIEW_OPTION_KEYS = ['runAtStartup'] as const satisfies ReadonlyArray<
   keyof ViewOptions
@@ -58,8 +59,7 @@ function pickSurfaceOptions(source: Partial<ViewOptions> | null | undefined): Su
       : DEFAULT_ACCENT_COLOR,
     skin: normalizeSkin(s.skin),
     eventsHidden: Boolean(s.eventsHidden),
-    completedHidden: Boolean(s.completedHidden),
-    headerCollapsed: Boolean(s.headerCollapsed)
+    completedHidden: Boolean(s.completedHidden)
   }
 }
 
@@ -77,22 +77,28 @@ function pickShellOptions(source: Partial<ViewOptions> | null | undefined): Pick
  * then leave flat viewOptions as shell-only on the returned settings object.
  */
 export function ensureViewOptionsBySurfaceMigrated(settings: StoreSettings): StoreSettings {
-  const flat = settings.viewOptions ?? ({} as ViewOptions)
+  const flat: LegacyViewOptions = settings.viewOptions ?? {}
   const bySurface = { ...(settings.viewOptionsBySurface ?? {}) }
   const seed = pickSurfaceOptions(flat)
   let changed = false
 
   for (const surface of ['native', 'browser'] as const) {
-    if (!bySurface[surface] || typeof bySurface[surface] !== 'object') {
-      bySurface[surface] = { ...seed }
-      changed = true
-    } else {
-      bySurface[surface] = { ...seed, ...bySurface[surface] }
+    const stored: LegacyViewOptions | undefined = bySurface[surface]
+    changed ||= !stored || typeof stored !== 'object' ||
+      Object.prototype.hasOwnProperty.call(stored, 'headerCollapsed')
+    const { headerCollapsed, ...options } = {
+      ...seed,
+      headerCollapsed: flat.headerCollapsed,
+      ...stored
     }
+    // Keep an already-hidden title hidden when retiring the separate fold preference.
+    bySurface[surface] = headerCollapsed === true
+      ? { ...options, headerTitle: { ...normalizeHeaderTitle(options.headerTitle), enabled: false } }
+      : options
   }
 
   const shell = pickShellOptions(flat)
-  const hadSurfaceKeys = SURFACE_SCOPED_VIEW_OPTION_KEYS.some((key) =>
+  const hadSurfaceKeys = [...SURFACE_SCOPED_VIEW_OPTION_KEYS, 'headerCollapsed'].some((key) =>
     Object.prototype.hasOwnProperty.call(flat, key)
   )
 

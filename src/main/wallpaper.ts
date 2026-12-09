@@ -293,6 +293,30 @@ function placeChildOnVirtualDesktop(hwnd: bigint, parent: bigint, physical: Widg
   ))
 }
 
+function fitsWallpaperHost(parent: bigint, target: WidgetBounds): boolean {
+  const host = getWindowScreenRectPhysical(parent)
+  return Boolean(host &&
+    target.x >= host.left - POSITION_TOLERANCE_PX &&
+    target.y >= host.top - POSITION_TOLERANCE_PX &&
+    target.x + target.width <= host.right + POSITION_TOLERANCE_PX &&
+    target.y + target.height <= host.bottom + POSITION_TOLERANCE_PX)
+}
+
+function placeVerifiedWallpaperChild(hwnd: bigint, parent: bigint, target: WidgetBounds): boolean {
+  if (!placeChildOnVirtualDesktop(hwnd, parent, target)) return false
+  const actual = getWindowScreenRectPhysical(hwnd)
+  if (!actual ||
+    Math.abs(actual.left - target.x) > POSITION_TOLERANCE_PX ||
+    Math.abs(actual.top - target.y) > POSITION_TOLERANCE_PX ||
+    Math.abs(actual.right - (target.x + target.width)) > POSITION_TOLERANCE_PX ||
+    Math.abs(actual.bottom - (target.y + target.height)) > POSITION_TOLERANCE_PX
+  ) {
+    console.warn('[wallpaper] WorkerW position verification failed', { target, actual })
+    return false
+  }
+  return true
+}
+
 export function isWorkerEmbedded(): boolean {
   return embeddedHwnd !== null
 }
@@ -419,14 +443,7 @@ export function setAsWallpaper(win: BrowserWindow, bounds?: WidgetBounds): Deskt
     const workerw = findWorkerW(shellIdentity)
     if (!workerw) return 'host-unavailable'
     const target = dipBoundsToPhysical(footprint)
-    const hostRect = getWindowScreenRectPhysical(workerw)
-    const fitsHost =
-      hostRect &&
-      target.x >= hostRect.left - POSITION_TOLERANCE_PX &&
-      target.y >= hostRect.top - POSITION_TOLERANCE_PX &&
-      target.x + target.width <= hostRect.right + POSITION_TOLERANCE_PX &&
-      target.y + target.height <= hostRect.bottom + POSITION_TOLERANCE_PX
-    if (!fitsHost) return 'placement-failed'
+    if (!fitsWallpaperHost(workerw, target)) return 'placement-failed'
     win.setAlwaysOnTop(false)
     const alreadyAttached = asHwnd(api.GetAncestor(hwnd, GA_PARENT)) === workerw
     if (!alreadyAttached) {
@@ -435,18 +452,7 @@ export function setAsWallpaper(win: BrowserWindow, bounds?: WidgetBounds): Deskt
     }
     // SetParent returns the old parent (which may be null), not a success flag.
     if (asHwnd(api.GetAncestor(hwnd, GA_PARENT)) !== workerw) return 'parent-rejected'
-    if (!placeChildOnVirtualDesktop(hwnd, workerw, target)) return 'placement-failed'
-    const actual = getWindowScreenRectPhysical(hwnd)
-    if (
-      !actual ||
-      Math.abs(actual.left - target.x) > POSITION_TOLERANCE_PX ||
-      Math.abs(actual.top - target.y) > POSITION_TOLERANCE_PX ||
-      Math.abs(actual.right - (target.x + target.width)) > POSITION_TOLERANCE_PX ||
-      Math.abs(actual.bottom - (target.y + target.height)) > POSITION_TOLERANCE_PX
-    ) {
-      console.warn('[wallpaper] WorkerW position verification failed', { target, actual })
-      return 'placement-failed'
-    }
+    if (!placeVerifiedWallpaperChild(hwnd, workerw, target)) return 'placement-failed'
     cachedWorkerW = workerw
     embeddedHwnd = hwnd
     embeddedFootprint = { ...footprint }
@@ -459,6 +465,46 @@ export function setAsWallpaper(win: BrowserWindow, bounds?: WidgetBounds): Deskt
   } catch (error) {
     console.error('[wallpaper] Failed to attach under icons:', error)
     return 'parent-rejected'
+  }
+}
+
+/** Resize the live WorkerW child in place without detaching, focusing, or re-parenting. */
+export function resizePinnedWallpaper(win: BrowserWindow, bounds: WidgetBounds): boolean {
+  const child = embeddedHwnd
+  const parent = cachedWorkerW
+  if (!child || !parent || getWorkerEmbedIssue(win)) return false
+  try {
+    const target = dipBoundsToPhysical(bounds)
+    if (!fitsWallpaperHost(parent, target)) return false
+    const previous = getWindowScreenRectPhysical(child)
+    // Electron rejects HWND size changes while the child is marked non-resizable.
+    // Unlock sizing only for this synchronous operation; the parent and input stay intact.
+    const wasResizable = win.isResizable()
+    const [minWidth, minHeight] = win.getMinimumSize()
+    const lowerMinimum = bounds.width < minWidth || bounds.height < minHeight
+    let placed = false
+    if (!wasResizable) win.setResizable(true)
+    try {
+      if (lowerMinimum) win.setMinimumSize(Math.min(bounds.width, minWidth), Math.min(bounds.height, minHeight))
+      placed = placeVerifiedWallpaperChild(child, parent, target)
+      if (!placed) {
+        if (previous) placeChildOnVirtualDesktop(child, parent, {
+          x: previous.left,
+          y: previous.top,
+          width: previous.right - previous.left,
+          height: previous.bottom - previous.top
+        })
+        return false
+      }
+    } finally {
+      if (lowerMinimum && !placed) win.setMinimumSize(minWidth, minHeight)
+      if (!wasResizable) win.setResizable(false)
+    }
+    embeddedFootprint = { ...bounds }
+    return true
+  } catch (error) {
+    console.warn('[wallpaper] Could not resize the WorkerW child', error)
+    return false
   }
 }
 

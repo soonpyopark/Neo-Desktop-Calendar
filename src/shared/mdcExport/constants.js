@@ -16,6 +16,5 @@ export const DEFAULT_VIEW_OPTIONS = {
   skin: { light: {}, dark: {} },
   runAtStartup: true,
   eventsHidden: false,
-  completedHidden: false,
-  headerCollapsed: false
+  completedHidden: false
 }

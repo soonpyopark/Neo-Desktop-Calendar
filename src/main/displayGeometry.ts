@@ -1,5 +1,5 @@
 import { screen, type Display } from 'electron'
-import { MIN_WIDGET_HEIGHT, MIN_WIDGET_WIDTH } from '../shared/constants'
+import { DEFAULT_WIDGET_BOUNDS, MIN_WIDGET_HEIGHT, MIN_WIDGET_WIDTH } from '../shared/constants'
 import type { WidgetBounds, WidgetDisplayPlacement } from '../shared/ipc'
 
 export type Point = { x: number; y: number }
@@ -26,6 +26,22 @@ export function displayForBounds(bounds: WidgetBounds): Display {
     x: Math.round(bounds.x + bounds.width / 2),
     y: Math.round(bounds.y + bounds.height / 2)
   })
+}
+
+/** Reset the size on the current monitor without moving a window that already fits. */
+export function defaultWidgetBoundsInWorkArea(bounds: WidgetBounds, area = displayForBounds(bounds).workArea): WidgetBounds {
+  const width = Math.min(DEFAULT_WIDGET_BOUNDS.width, area.width)
+  const height = Math.min(DEFAULT_WIDGET_BOUNDS.height, area.height)
+  return {
+    x: Math.min(Math.max(bounds.x, area.x), area.x + area.width - width),
+    y: Math.min(Math.max(bounds.y, area.y), area.y + area.height - height),
+    width,
+    height
+  }
+}
+
+export function sameWidgetBounds(a: WidgetBounds, b: WidgetBounds | null): boolean {
+  return Boolean(b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height)
 }
 
 export function attachedDisplayCount(): number {
@@ -202,10 +218,10 @@ export function normalizeBoundsToDisplay(bounds: WidgetBounds): WidgetBounds {
 }
 
 /** Capture preferred monitor + offsets from absolute DIP bounds. */
-export function captureDisplayPlacement(bounds: WidgetBounds): WidgetDisplayPlacement {
+export function captureDisplayPlacement(bounds: WidgetBounds, preserveBounds = false): WidgetDisplayPlacement {
   const display = displayForBounds(bounds)
   const primary = screen.getPrimaryDisplay()
-  const clamped = clampBoundsToDisplay(bounds, display)
+  const clamped = preserveBounds ? bounds : clampBoundsToDisplay(bounds, display)
   return {
     displayId: display.id,
     offsetX: clamped.x - display.bounds.x,
@@ -239,7 +255,8 @@ export function resolveDisplayPlacement(
       width: placement.width,
       height: placement.height
     }
-    const bounds = clampBoundsToDisplay(raw, preferred)
+    const resetBounds = defaultWidgetBoundsInWorkArea(raw, preferred.workArea)
+    const bounds = sameWidgetBounds(raw, resetBounds) ? raw : clampBoundsToDisplay(raw, preferred)
     return {
       bounds,
       matchedPreferredDisplay: true,

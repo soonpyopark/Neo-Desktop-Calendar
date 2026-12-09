@@ -14,13 +14,16 @@ const SCROLL_STEP_RATIO = 0.55
 /**
  * Horizontal overflow for the period toolbar: drag-to-scroll + edge buttons.
  */
-export function usePeriodRowScroll(active = true): {
+export function usePeriodRowScroll(
+  active = true,
+  gutterRowRef?: RefObject<HTMLElement | null>
+): {
   scrollRef: RefObject<HTMLDivElement | null>
   canScrollLeft: boolean
   canScrollRight: boolean
   overflowing: boolean
   dragging: boolean
-  scrollByStep: (dir: -1 | 1) => void
+  scrollByStep: (dir: -1 | 1, behavior?: ScrollBehavior) => void
   updateOverflow: () => void
   scrollerProps: {
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void
@@ -51,16 +54,25 @@ export function usePeriodRowScroll(active = true): {
     }
     const max = el.scrollWidth - el.clientWidth
     const left = el.scrollLeft
-    setCanScrollLeft(max > 1 && left > 1)
-    setCanScrollRight(max > 1 && left < max - 1)
-  }, [])
+    const row = gutterRowRef?.current
+    const inner = el.firstElementChild
+    // Measure against the full row to know when the navigation gutters can disappear.
+    const needsScroll = row && inner instanceof HTMLElement
+      ? inner.offsetWidth > row.clientWidth + 1
+      : max > 1
+    setCanScrollLeft(needsScroll && left > 1)
+    setCanScrollRight(needsScroll && left < max - 1)
+  }, [gutterRowRef])
 
-  const scrollByStep = useCallback((dir: -1 | 1): void => {
+  const scrollByStep = useCallback((dir: -1 | 1, behavior: ScrollBehavior = 'smooth'): void => {
     const el = scrollRef.current
     if (!el) return
-    const step = Math.max(120, Math.round(el.clientWidth * SCROLL_STEP_RATIO))
-    el.scrollBy({ left: dir * step, behavior: 'smooth' })
-  }, [])
+    const step = gutterRowRef
+      ? Math.max(1, Math.floor(el.clientWidth * 0.8))
+      : Math.max(120, Math.round(el.clientWidth * SCROLL_STEP_RATIO))
+    el.scrollBy({ left: dir * step, behavior })
+    if (behavior === 'instant') updateOverflow()
+  }, [gutterRowRef, updateOverflow])
 
   useEffect(() => {
     if (!active) {
@@ -73,6 +85,7 @@ export function usePeriodRowScroll(active = true): {
     updateOverflow()
     const ro = new ResizeObserver(updateOverflow)
     ro.observe(el)
+    if (gutterRowRef?.current) ro.observe(gutterRowRef.current)
     const inner = el.firstElementChild
     if (inner instanceof HTMLElement) ro.observe(inner)
     el.addEventListener('scroll', updateOverflow, { passive: true })
@@ -84,7 +97,7 @@ export function usePeriodRowScroll(active = true): {
       window.removeEventListener('resize', updateOverflow)
       window.visualViewport?.removeEventListener('resize', updateOverflow)
     }
-  }, [active, updateOverflow])
+  }, [active, gutterRowRef, updateOverflow])
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) return

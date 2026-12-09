@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -34,7 +35,7 @@ import { useOpenAttachment } from './AttachmentViewerProvider'
 import { useImageActionMenu } from './ImageActionMenu'
 import { openExternalUrl } from '../lib/openExternal'
 import { cn } from '../lib/cn'
-import { usePeriodRowScroll } from '../hooks/usePeriodRowScroll'
+import { navBtnClass, periodTitleClass, todayBtnClass, yearNavBtnClass } from '../lib/headerButtonClasses'
 import { useAppDialog } from './AppDialogProvider'
 import { SimpleMarkdownText } from './SimpleMarkdownText'
 
@@ -66,6 +67,7 @@ export type DayListPreviewPanelProps = {
 const FONT_SCALE_MIN = 0.8
 const FONT_SCALE_MAX = 1.8
 const FONT_SCALE_STEP = 0.1
+type PreviewMenu = 'export' | 'sort' | 'text'
 
 /**
  * One text run. `matchIndex` is the panel-wide ordinal of an in-panel find hit,
@@ -105,6 +107,10 @@ type PreviewEvent = {
   /** False for 대한민국의 휴일 — title is not editable. */
   editable: boolean
   color: string
+  descriptionPreview: string
+  linkCount: number
+  attachmentCount: number
+  timeParts: TextPart[]
   /** Title line runs. */
   parts: TextPart[]
   /** 설명 / 링크 / 첨부 lines, rendered inside the boxed block. */
@@ -536,9 +542,11 @@ export function DayListPreviewPanel({
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const [exporting, setExporting] = useState(false)
+  const [menu, setMenu] = useState<PreviewMenu | null>(null)
+  const [collapsedEvents, setCollapsedEvents] = useState<Set<string>>(() => new Set())
+  const menuId = useId()
   const findInputRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const headerRowScroll = usePeriodRowScroll(open)
 
   const shownYear = Math.floor(viewMonth / 12)
   const shownMonth = viewMonth % 12
@@ -620,7 +628,13 @@ export function DayListPreviewPanel({
       const events = eventsHidden
         ? []
         : row.events.map((event) => {
-            const split = buildTitleParts(event.head, needle, index)
+            const time = event.time && event.head.startsWith(`${event.time} `) ? event.time : ''
+            const timeSplit = buildTextParts(time, needle, index)
+            const split = buildTitleParts(
+              time ? event.head.slice(time.length + 1) : event.head,
+              needle,
+              timeSplit.nextIndex
+            )
             index = split.nextIndex
             const detailLines: PreviewDetailLine[] = event.details.map((detail) => {
               const kind =
@@ -658,6 +672,11 @@ export function DayListPreviewPanel({
               dayKey: row.dayKey,
               editable: event.calendarId !== HOLIDAYS_KR_CALENDAR_ID,
               color: event.color,
+              descriptionPreview: detailLines
+                .find((line) => line.kind === 'description')?.parts.map((part) => part.text).join('') ?? '',
+              linkCount: detailLines.filter((line) => line.kind === 'link').length,
+              attachmentCount: detailLines.filter((line) => line.kind === 'attachment').length,
+              timeParts: time ? timeSplit.parts : [],
               parts: split.parts,
               detailLines
             }
@@ -687,6 +706,15 @@ export function DayListPreviewPanel({
       return Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, next))
     })
   }, [])
+
+  const toggleEventDetails = (id: string): void => {
+    setCollapsedEvents((previous) => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   const goToday = useCallback((): void => {
     const now = new Date()
@@ -756,6 +784,7 @@ export function DayListPreviewPanel({
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 })
+    setCollapsedEvents(new Set())
   }, [viewMonth])
 
   // [오늘] — declared after the reset above so it wins when the month also changed.
@@ -773,7 +802,11 @@ export function DayListPreviewPanel({
   }, [activeIndex, matchCount])
 
   useEffect(() => {
-    if (!open) closeFind()
+    if (!open) {
+      closeFind()
+      setMenu(null)
+      setCollapsedEvents(new Set())
+    }
   }, [closeFind, open])
 
   useEffect(() => {
@@ -792,12 +825,18 @@ export function DayListPreviewPanel({
     const onKeyDown = (event: KeyboardEvent): void => {
       if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.key === 'f' || event.key === 'F')) {
         event.preventDefault()
+        setMenu(null)
         setFindOpen(true)
         findInputRef.current?.select()
         return
       }
       if (event.key !== 'Escape') return
       event.preventDefault()
+      if (menu) {
+        setMenu(null)
+        document.getElementById(`${menuId}-${menu}`)?.focus()
+        return
+      }
       if (findOpen) {
         closeFind()
         return
@@ -806,12 +845,14 @@ export function DayListPreviewPanel({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [closeFind, findOpen, onClose, open, shortcutsSuspended])
+  }, [closeFind, findOpen, menu, menuId, onClose, open, shortcutsSuspended])
 
   if (!open) return null
 
   const monthLabel = `${shownYear}년 ${shownMonth + 1}월`
   const title = `${monthLabel} 세로보기`
+  const now = new Date()
+  const todayKey = toDateKey(now.getFullYear(), now.getMonth(), now.getDate())
 
   return (
     <div
@@ -829,7 +870,7 @@ export function DayListPreviewPanel({
       >
         <div
           className={cn(
-            'day-list-preview-shell shell-solid-surface pointer-events-auto relative z-[1] flex min-h-0 flex-col overflow-hidden rounded-xl',
+            'day-list-preview-shell interaction-ui pointer-events-auto relative z-[1] flex min-h-0 flex-col overflow-hidden rounded-xl',
             isFloating
               ? 'h-full max-h-full w-full'
               : 'h-[80%] max-h-[80%] w-full max-w-[1024px] shadow-[0_8px_28px_rgba(0,0,0,0.18)]'
@@ -841,84 +882,65 @@ export function DayListPreviewPanel({
           onClick={(event) => event.stopPropagation()}
           onMouseDown={(event) => event.stopPropagation()}
         >
-          <header
-            className={cn(
-              'day-list-preview-header',
-              headerRowScroll.canScrollLeft && 'is-overflow-start',
-              headerRowScroll.canScrollRight && 'is-overflow-end'
-            )}
-          >
-            {headerRowScroll.canScrollLeft ? (
+          <header className="day-list-preview-header">
+            <div className="day-list-preview-header-core">
+            <div className="day-list-preview-navigation" role="group" aria-label="월 이동">
               <button
                 type="button"
-                className="day-list-preview-header-scroll-btn is-start"
-                aria-label="메뉴 왼쪽으로"
-                title="메뉴 왼쪽으로"
-                onClick={() => headerRowScroll.scrollByStep(-1)}
-              >
-                <ChevronLeftIcon />
-              </button>
-            ) : null}
-            <div
-              ref={headerRowScroll.scrollRef}
-              className={cn(
-                'day-list-preview-header-scroll',
-                headerRowScroll.dragging && 'is-dragging'
-              )}
-              {...headerRowScroll.scrollerProps}
-            >
-              <div className="day-list-preview-header-scroll-inner">
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                className="day-list-preview-nav"
+                className={yearNavBtnClass}
                 onClick={() => setViewMonth((prev) => prev - 12)}
-                aria-label="이전 년도"
-                title="이전 년도"
+                aria-label="이전 연도"
+                title="이전 연도"
               >
                 <DoubleChevronLeftIcon />
               </button>
               <button
                 type="button"
-                className="day-list-preview-nav"
+                className={navBtnClass}
                 onClick={() => setViewMonth((prev) => prev - 1)}
-                aria-label="이전 달"
-                title="이전 달"
+                aria-label="이전 월"
+                title="이전 월"
               >
                 <ChevronLeftIcon />
               </button>
-              <h2 className="day-list-preview-title shrink-0 px-1">{monthLabel}</h2>
+              <h2 className={cn(periodTitleClass, 'mx-1 shrink-0 whitespace-nowrap')}>{monthLabel}</h2>
               <button
                 type="button"
-                className="day-list-preview-nav"
+                className={navBtnClass}
                 onClick={() => setViewMonth((prev) => prev + 1)}
-                aria-label="다음 달"
-                title="다음 달"
+                aria-label="다음 월"
+                title="다음 월"
               >
                 <ChevronRightIcon />
               </button>
               <button
                 type="button"
-                className="day-list-preview-nav"
+                className={yearNavBtnClass}
                 onClick={() => setViewMonth((prev) => prev + 12)}
-                aria-label="다음 년도"
-                title="다음 년도"
+                aria-label="다음 연도"
+                title="다음 연도"
               >
                 <DoubleChevronRightIcon />
               </button>
               <button
                 type="button"
-                className="day-list-preview-today"
+                className={todayBtnClass}
                 onClick={goToday}
                 aria-label="오늘"
                 title="오늘"
               >
                 오늘
               </button>
+            </div>
+            <div className="day-list-preview-primary-actions">
               <button
                 type="button"
                 className={cn('day-quick-edit-close', findOpen && 'is-active')}
-                onClick={() => setFindOpen((prev) => !prev)}
+                onClick={() => {
+                  setMenu(null)
+                  if (findOpen) closeFind()
+                  else setFindOpen(true)
+                }}
                 aria-label="화면 내 검색"
                 title="화면 내 검색 (Ctrl+F)"
                 aria-pressed={findOpen}
@@ -933,78 +955,6 @@ export function DayListPreviewPanel({
               <button
                 type="button"
                 className="day-quick-edit-close"
-                disabled={exporting}
-                onClick={() => void exportShownMonth('excel')}
-                aria-label="Excel로 저장"
-                title="Excel로 저장 (일자별 목록)"
-              >
-                <ExcelIcon />
-              </button>
-              <button
-                type="button"
-                className="day-quick-edit-close"
-                disabled={exporting}
-                onClick={() => void exportShownMonth('pdf')}
-                aria-label="PDF로 저장"
-                title="PDF로 저장 (일자별 목록)"
-              >
-                <PdfIcon />
-              </button>
-              <button
-                type="button"
-                className="day-quick-edit-close"
-                disabled={exporting}
-                onClick={() => void exportShownMonth('html')}
-                aria-label="HTML로 저장"
-                title="HTML로 저장 (일자별 목록)"
-              >
-                <HtmlIcon />
-              </button>
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                className={cn('day-quick-edit-close', sortDir === 'asc' && 'is-active')}
-                onClick={() => setSortDir('asc')}
-                aria-label="날짜 오름차순 정렬"
-                title="날짜 오름차순 (1일 → 말일)"
-                aria-pressed={sortDir === 'asc'}
-              >
-                <SortAscIcon />
-              </button>
-              <button
-                type="button"
-                className={cn('day-quick-edit-close', sortDir === 'desc' && 'is-active')}
-                onClick={() => setSortDir('desc')}
-                aria-label="날짜 내림차순 정렬"
-                title="날짜 내림차순 (말일 → 1일)"
-                aria-pressed={sortDir === 'desc'}
-              >
-                <SortDescIcon />
-              </button>
-              <button
-                type="button"
-                className="day-quick-edit-close"
-                onClick={() => stepFontScale(-FONT_SCALE_STEP)}
-                disabled={fontScale <= FONT_SCALE_MIN}
-                aria-label="글자 작게"
-                title="글자 작게"
-              >
-                <ZoomOutIcon />
-              </button>
-              <button
-                type="button"
-                className="day-quick-edit-close"
-                onClick={() => stepFontScale(FONT_SCALE_STEP)}
-                disabled={fontScale >= FONT_SCALE_MAX}
-                aria-label="글자 크게"
-                title="글자 크게"
-              >
-                <ZoomInIcon />
-              </button>
-              <button
-                type="button"
-                className="day-quick-edit-close"
                 onClick={onClose}
                 aria-label="닫기"
                 title="닫기"
@@ -1012,18 +962,78 @@ export function DayListPreviewPanel({
                 <CloseIcon />
               </button>
             </div>
-              </div>
             </div>
-            {headerRowScroll.canScrollRight ? (
+            <div className="day-list-preview-menu-tabs" role="group" aria-label="세로보기 옵션">
+              {([['text', '글자크기'], ['sort', '날짜정렬'], ['export', '내보내기']] as const).map(([key, label]) => (
+                <button
+                  type="button"
+                  key={key}
+                  id={`${menuId}-${key}`}
+                  aria-expanded={menu === key}
+                  aria-controls={menu === key ? `${menuId}-options` : undefined}
+                  onClick={() => setMenu((current) => current === key ? null : key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {menu ? (
+              <div className="day-list-preview-menu-options" id={`${menuId}-options`}
+                role="group" aria-labelledby={`${menuId}-${menu}`}>
+            {menu === 'export' ? (
+              <>
+                {([
+                  ['excel', 'Excel', ExcelIcon], ['pdf', 'PDF', PdfIcon], ['html', 'HTML', HtmlIcon]
+                ] as const).map(([format, label, Icon]) => (
+                  <button type="button" key={format} disabled={exporting}
+                    onClick={() => void exportShownMonth(format)}>
+                    <Icon /> {label}로 저장
+                  </button>
+                ))}
+              </>
+            ) : menu === 'sort' ? (
+              <>
               <button
                 type="button"
-                className="day-list-preview-header-scroll-btn is-end"
-                aria-label="메뉴 오른쪽으로"
-                title="메뉴 오른쪽으로"
-                onClick={() => headerRowScroll.scrollByStep(1)}
+                onClick={() => setSortDir('asc')}
+                aria-label="날짜 오름차순 정렬"
+                aria-pressed={sortDir === 'asc'}
               >
-                <ChevronRightIcon />
+                <SortAscIcon /> 오름차순
               </button>
+              <button
+                type="button"
+                onClick={() => setSortDir('desc')}
+                aria-label="날짜 내림차순 정렬"
+                aria-pressed={sortDir === 'desc'}
+              >
+                <SortDescIcon /> 내림차순
+              </button>
+              </>
+            ) : (
+              <>
+              <button
+                type="button"
+                onClick={() => stepFontScale(-FONT_SCALE_STEP)}
+                disabled={fontScale <= FONT_SCALE_MIN}
+                aria-label="글자 작게"
+                title="글자 작게"
+              >
+                <ZoomOutIcon /> 작게
+              </button>
+              <output aria-live="polite">{Math.round(fontScale * 100)}%</output>
+              <button
+                type="button"
+                onClick={() => stepFontScale(FONT_SCALE_STEP)}
+                disabled={fontScale >= FONT_SCALE_MAX}
+                aria-label="글자 크게"
+                title="글자 크게"
+              >
+                <ZoomInIcon /> 크게
+              </button>
+              </>
+            )}
+              </div>
             ) : null}
           </header>
 
@@ -1089,9 +1099,8 @@ export function DayListPreviewPanel({
 
             {rows.length ? (
               rows.map((row) => {
-                // 대한민국의 휴일 borrows the Sunday date color / weekend fill.
                 const isSunday = row.dayOfWeek === 0 || row.isHoliday
-                const isWeekend = isSunday || row.dayOfWeek === 6
+                const isToday = row.dayKey === todayKey
                 return (
                   <div
                     key={row.dayKey}
@@ -1103,20 +1112,45 @@ export function DayListPreviewPanel({
                         'day-list-preview-date',
                         isSunday && 'is-sunday',
                         !isSunday && row.dayOfWeek === 6 && 'is-saturday',
-                        isWeekend && 'is-weekend',
                         onOpenDay && 'is-openable'
                       )}
+                      aria-current={isToday ? 'date' : undefined}
                       title={onOpenDay ? '더블클릭: 이 날짜에 새 일정 추가' : undefined}
                       onDoubleClick={onOpenDay ? () => onOpenDay(row.dayKey) : undefined}
                     >
-                      <HighlightedText parts={row.dateParts} activeIndex={activeIndex} />
+                      <span className="day-list-preview-date-label">
+                        <HighlightedText parts={row.dateParts} activeIndex={activeIndex} />
+                      </span>
+                      {onOpenDay || isToday ? (
+                        <div className="day-list-preview-date-actions">
+                        {onOpenDay ? (
+                        <button type="button" className="day-list-preview-quick-action"
+                          aria-label={`${row.dayKey} 새 일정 추가`}
+                          title="이 날짜에 새 일정 추가"
+                          onDoubleClick={(event) => event.stopPropagation()}
+                          onClick={(event) => { if (event.detail <= 1) onOpenDay(row.dayKey) }}>
+                          +
+                        </button>
+                        ) : null}
+                        {isToday ? <span className="day-list-preview-today-badge">오늘</span> : null}
+                        </div>
+                      ) : null}
                     </div>
-                    <div
-                      className={cn('day-list-preview-content', isWeekend && 'is-weekend')}
-                    >
-                      {row.events.map((event) => (
+                    <div className="day-list-preview-content">
+                      {row.events.map((event) => {
+                        const autoExpanded = findOpen && event.detailLines.some((line) =>
+                          line.parts.some((part) => part.matchIndex === activeIndex)
+                        )
+                        const expanded = event.detailLines.length > 0 &&
+                          (autoExpanded || !collapsedEvents.has(event.id))
+                        const detailsId = `${menuId}-${event.id}`
+                        const detailCounts = [
+                          event.attachmentCount ? `첨부 ${event.attachmentCount}` : '',
+                          event.linkCount ? `링크 ${event.linkCount}` : ''
+                        ].filter(Boolean).join(' · ')
+                        return (
                         <div key={event.id} className="day-list-preview-event">
-                          {/* 제목 문구는 내보내기와 동일: "[태그] (완료) 제목" — 취소선 등 별도 스타일은 넣지 않음. */}
+                          <div className="day-list-preview-event-heading">
                           <p
                             className={cn(
                               'day-list-preview-line',
@@ -1142,12 +1176,56 @@ export function DayListPreviewPanel({
                               style={{ backgroundColor: event.color }}
                               aria-hidden="true"
                             />
+                            {event.timeParts.length ? (
+                              <span className="day-list-preview-time">
+                                <HighlightedText parts={event.timeParts} activeIndex={activeIndex} />
+                              </span>
+                            ) : null}
                             <span className="min-w-0">
                               <HighlightedText parts={event.parts} activeIndex={activeIndex} />
                             </span>
                           </p>
-                          {event.detailLines.length ? (
-                            <div className="day-list-preview-details">
+                          {event.detailLines.length || (onOpenEvent && event.editable) ? (
+                            <div className="day-list-preview-event-actions">
+                              {detailCounts ? (
+                                <span className="day-list-preview-detail-counts">{detailCounts}</span>
+                              ) : null}
+                              {event.detailLines.length ? (
+                                <button type="button"
+                                  className="day-list-preview-quick-action day-list-preview-icon-action"
+                                  aria-expanded={expanded}
+                                  aria-controls={expanded ? detailsId : undefined}
+                                  aria-label={expanded ? '상세 접기' : '상세 펴기'}
+                                  title={expanded ? '상세 접기' : '상세 펴기'}
+                                  disabled={autoExpanded}
+                                  onClick={() => toggleEventDetails(event.id)}>
+                                  <span className="day-list-preview-disclosure-icon" aria-hidden="true">
+                                    {expanded ? '▴' : '▾'}
+                                  </span>
+                                </button>
+                              ) : null}
+                              {onOpenEvent && event.editable ? (
+                                <button type="button"
+                                  className="day-list-preview-quick-action day-list-preview-icon-action"
+                                  aria-label={`${event.parts.map((part) => part.text).join('')} 편집`}
+                                  title="편집"
+                                  onClick={(domEvent) => {
+                                    if (domEvent.detail <= 1) onOpenEvent(event.eventId, event.dayKey)
+                                  }}>
+                                  <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
+                                    <path fill="currentColor"
+                                      d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1.003 1.003 0 0 0 0-1.42l-2.34-2.34a1.003 1.003 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.84-1.82z" />
+                                  </svg>
+                                </button>
+                              ) : null}
+                            </div>
+                          ) : null}
+                          </div>
+                          {!expanded && event.descriptionPreview ? (
+                            <div className="day-list-preview-summary">{event.descriptionPreview}</div>
+                          ) : null}
+                          {expanded ? (
+                            <div className="day-list-preview-details" id={detailsId}>
                               {event.detailLines.map((line, lineIndex) => (
                                 <div key={lineIndex} className="day-list-preview-detail-line">
                                   {line.attachment ? (
@@ -1172,7 +1250,8 @@ export function DayListPreviewPanel({
                             </div>
                           ) : null}
                         </div>
-                      ))}
+                        )
+                      })}
                     </div>
                   </div>
                 )

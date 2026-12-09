@@ -56,7 +56,7 @@ export function HeaderTitleEditorPanel({
   if (!open) return null
 
   const persist = (patch: Partial<HeaderTitleOptions>): void => {
-    const next = normalizeHeaderTitle({ ...draft, ...patch, enabled: true })
+    const next = normalizeHeaderTitle({ ...draft, ...patch })
     setDraft(next)
     onChange(next)
   }
@@ -65,7 +65,7 @@ export function HeaderTitleEditorPanel({
     const el = inputRef.current
     const { nextValue, nextPos } = insertTextAtCursor(el, draft.text, emoji)
     const text = nextValue.slice(0, HEADER_TITLE_MAX_LEN)
-    const next = normalizeHeaderTitle({ ...draft, text, enabled: true })
+    const next = normalizeHeaderTitle({ ...draft, text })
     setDraft(next)
     onChange(next)
     requestAnimationFrame(() => {

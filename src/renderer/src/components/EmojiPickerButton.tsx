@@ -178,8 +178,9 @@ export function EmojiPickerButton({
 
   useEffect(() => {
     if (!open) return undefined
-    const onPointerDown = (event: MouseEvent): void => {
-      const target = event.target as Node
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target
+      if (!(target instanceof Node)) return
       if (rootRef.current?.contains(target) || panelRef.current?.contains(target)) {
         return
       }
@@ -188,10 +189,11 @@ export function EmojiPickerButton({
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') setOpen(false)
     }
-    document.addEventListener('mousedown', onPointerDown)
+    // Quick edit stops bubbling mouse events inside its dialog.
+    document.addEventListener('pointerdown', onPointerDown, true)
     document.addEventListener('keydown', onKeyDown)
     return () => {
-      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('pointerdown', onPointerDown, true)
       document.removeEventListener('keydown', onKeyDown)
     }
   }, [open])

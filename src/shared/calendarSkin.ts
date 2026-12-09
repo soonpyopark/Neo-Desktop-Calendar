@@ -213,6 +213,138 @@ export const SKIN_PRESETS_LIGHT: SkinPreset[] = [
       footerFill: '#f4f6f8',
       gridLine: '#8e959c'
     }
+  },
+  {
+    id: 'mint-cream',
+    label: '민트 크림',
+    tokens: {
+      weekdayFill: '#f1fcf8',
+      saturdayFill: '#d3ebfa',
+      sundayFill: '#f9e3eb',
+      headerFill: '#daf5eb',
+      footerFill: '#e5f8f1',
+      gridLine: '#8bb9a9'
+    }
+  },
+  {
+    id: 'vanilla',
+    label: '바닐라',
+    tokens: {
+      weekdayFill: '#fffbee',
+      saturdayFill: '#e0edfa',
+      sundayFill: '#fbe2d9',
+      headerFill: '#faecc3',
+      footerFill: '#fcf2d6',
+      gridLine: '#c4aa68'
+    }
+  },
+  {
+    id: 'rose-quartz',
+    label: '로즈 쿼츠',
+    tokens: {
+      weekdayFill: '#fff4f7',
+      saturdayFill: '#e0ebfc',
+      sundayFill: '#f8d7e4',
+      headerFill: '#f7dce5',
+      footerFill: '#fbe7ed',
+      gridLine: '#c391a4'
+    }
+  },
+  {
+    id: 'blueprint',
+    label: '블루프린트',
+    tokens: {
+      weekdayFill: '#f3f7ff',
+      saturdayFill: '#d0e4fc',
+      sundayFill: '#f5e1e9',
+      headerFill: '#dbe6ff',
+      footerFill: '#e6eeff',
+      gridLine: '#91a5cf'
+    }
+  },
+  {
+    id: 'ink-paper',
+    label: '잉크 페이퍼',
+    tokens: {
+      weekdayFill: '#ffffff',
+      saturdayFill: '#e8eef5',
+      sundayFill: '#f6e8e8',
+      headerFill: '#e8ebee',
+      footerFill: '#f1f3f5',
+      gridLine: '#888d95'
+    }
+  },
+  {
+    id: 'lime-soda',
+    label: '라임 소다',
+    tokens: {
+      weekdayFill: '#f6fbe8',
+      saturdayFill: '#dbedf9',
+      sundayFill: '#fae5dc',
+      headerFill: '#e8f4c8',
+      footerFill: '#eff6d7',
+      gridLine: '#a2b472'
+    }
+  },
+  {
+    id: 'sandstone',
+    label: '샌드스톤',
+    tokens: {
+      weekdayFill: '#fbf2e3',
+      saturdayFill: '#e0edf3',
+      sundayFill: '#f2d8ca',
+      headerFill: '#efdbbd',
+      footerFill: '#f4e3cc',
+      gridLine: '#bc9d76'
+    }
+  },
+  {
+    id: 'orchid',
+    label: '오키드',
+    tokens: {
+      weekdayFill: '#fbf3ff',
+      saturdayFill: '#e8e7fc',
+      sundayFill: '#f6dcea',
+      headerFill: '#efdbf7',
+      footerFill: '#f4e5fa',
+      gridLine: '#b097c1'
+    }
+  },
+  {
+    id: 'aqua',
+    label: '아쿠아',
+    tokens: {
+      weekdayFill: '#eefbfc',
+      saturdayFill: '#cdeaf6',
+      sundayFill: '#f5e1e4',
+      headerFill: '#cdeff2',
+      footerFill: '#e0f6f8',
+      gridLine: '#83b3bc'
+    }
+  },
+  {
+    id: 'coral',
+    label: '코랄',
+    tokens: {
+      weekdayFill: '#fff5ef',
+      saturdayFill: '#e2ecfd',
+      sundayFill: '#fad9d1',
+      headerFill: '#f9ddd2',
+      footerFill: '#fde7de',
+      gridLine: '#c69889'
+    }
+  },
+  {
+    id: 'mono-line',
+    label: '모노 라인',
+    tokens: {
+      weekdayFill: '#f7f7f7',
+      saturdayFill: '#e0ebf2',
+      sundayFill: '#f4e3e3',
+      headerFill: '#dedede',
+      footerFill: '#ebebeb',
+      gridLine: '#777777'
+    }
   }
 ]
 
@@ -324,6 +456,138 @@ export const SKIN_PRESETS_DARK: SkinPreset[] = [
       headerFill: '#141516',
       footerFill: '#141516',
       gridLine: '#8a9096'
+    }
+  },
+  {
+    id: 'deep-teal',
+    label: '딥 틸',
+    tokens: {
+      weekdayFill: '#193239',
+      saturdayFill: '#183e50',
+      sundayFill: '#422934',
+      headerFill: '#102d33',
+      footerFill: '#12272d',
+      gridLine: '#567f85'
+    }
+  },
+  {
+    id: 'amber',
+    label: '앰버',
+    tokens: {
+      weekdayFill: '#39301f',
+      saturdayFill: '#25394a',
+      sundayFill: '#4b2b24',
+      headerFill: '#3e3014',
+      footerFill: '#2d2417',
+      gridLine: '#967d54'
+    }
+  },
+  {
+    id: 'plum',
+    label: '플럼',
+    tokens: {
+      weekdayFill: '#342539',
+      saturdayFill: '#283951',
+      sundayFill: '#4b2639',
+      headerFill: '#36203c',
+      footerFill: '#291c30',
+      gridLine: '#8d6995'
+    }
+  },
+  {
+    id: 'deep-indigo',
+    label: '딥 인디고',
+    tokens: {
+      weekdayFill: '#272a47',
+      saturdayFill: '#233752',
+      sundayFill: '#442840',
+      headerFill: '#202445',
+      footerFill: '#1b2036',
+      gridLine: '#6f79a9'
+    }
+  },
+  {
+    id: 'black-ink',
+    label: '블랙 잉크',
+    tokens: {
+      weekdayFill: '#15171b',
+      saturdayFill: '#172c3c',
+      sundayFill: '#352126',
+      headerFill: '#101114',
+      footerFill: '#121316',
+      gridLine: '#626970'
+    }
+  },
+  {
+    id: 'deep-moss',
+    label: '딥 모스',
+    tokens: {
+      weekdayFill: '#2c3422',
+      saturdayFill: '#233946',
+      sundayFill: '#4a302b',
+      headerFill: '#29341d',
+      footerFill: '#222b1b',
+      gridLine: '#788754'
+    }
+  },
+  {
+    id: 'copper',
+    label: '코퍼',
+    tokens: {
+      weekdayFill: '#382a23',
+      saturdayFill: '#233747',
+      sundayFill: '#4e2c29',
+      headerFill: '#423025',
+      footerFill: '#30231e',
+      gridLine: '#916d5c'
+    }
+  },
+  {
+    id: 'night-ocean',
+    label: '나이트 오션',
+    tokens: {
+      weekdayFill: '#172c43',
+      saturdayFill: '#17405a',
+      sundayFill: '#402b3c',
+      headerFill: '#102d48',
+      footerFill: '#142438',
+      gridLine: '#537b98'
+    }
+  },
+  {
+    id: 'dusk-rose',
+    label: '더스크 로즈',
+    tokens: {
+      weekdayFill: '#3b2a34',
+      saturdayFill: '#283b4c',
+      sundayFill: '#522b3b',
+      headerFill: '#402a36',
+      footerFill: '#2f232c',
+      gridLine: '#936d82'
+    }
+  },
+  {
+    id: 'moonstone',
+    label: '문스톤',
+    tokens: {
+      weekdayFill: '#2b3038',
+      saturdayFill: '#203b50',
+      sundayFill: '#442e37',
+      headerFill: '#303843',
+      footerFill: '#262b34',
+      gridLine: '#7d8b9b'
+    }
+  },
+  {
+    id: 'amethyst',
+    label: '아메시스트',
+    tokens: {
+      weekdayFill: '#2c2342',
+      saturdayFill: '#243650',
+      sundayFill: '#49273d',
+      headerFill: '#32234f',
+      footerFill: '#241c37',
+      gridLine: '#8773a5'
     }
   }
 ]

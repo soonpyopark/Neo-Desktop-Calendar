@@ -175,9 +175,8 @@ export const CHROME_TOOLBAR_ACTIONS = {
   footerHelp: 'footer-help',
   enterDesktop: 'enter-desktop',
   enterWindow: 'enter-window',
+  resetWindowSize: 'reset-window-size',
   authToggle: 'auth-toggle',
-  /** App name click → full reload (WorkerW embedded). */
-  reload: 'reload',
   /** Header calendar title click → edit panel (WorkerW embedded). */
   editHeaderTitle: 'edit-header-title',
   /** Collapse / expand the period row (WorkerW embedded). */
@@ -228,14 +227,10 @@ export const EMBEDDED_AUTH_CHROME_ACTIONS = new Set<string>([
   CHROME_TOOLBAR_ACTIONS.authToggle
 ])
 
-/** App-name reload while WorkerW-embedded (single click, same as search/settings). */
-export const EMBEDDED_RELOAD_CHROME_ACTIONS = new Set<string>([
-  CHROME_TOOLBAR_ACTIONS.reload
-])
-
-/** Header fold / unfold while WorkerW-embedded (stay under icons). */
+/** Header actions that keep the calendar under icons. */
 export const EMBEDDED_HEADER_CHROME_ACTIONS = new Set<string>([
-  CHROME_TOOLBAR_ACTIONS.toggleHeader
+  CHROME_TOOLBAR_ACTIONS.toggleHeader,
+  CHROME_TOOLBAR_ACTIONS.resetWindowSize
 ])
 
 /** Year-view month title → open that month (`open-year-month-0` … `open-year-month-11`). */
@@ -286,6 +281,14 @@ export type DayCellHitZone = ClientHitRect & {
   dateKey: string
 }
 
+export type EmbeddedDayQuickEditCheck = {
+  id: number
+  revision: number
+  dateKey: string
+  first: { x: number; y: number }
+  second: { x: number; y: number }
+}
+
 export type OpenDayQuickEditPayload = {
   dateKey: string
   clientX?: number
@@ -331,6 +334,8 @@ export type NeoCalendarApi = {
   getModeStatus: () => Promise<ModeStatus>
   enterDesktop: () => Promise<ModeStatus>
   enterWindow: () => Promise<ModeStatus>
+  /** Native-only; web clients cannot resize their host window. */
+  resetWindowSize?: () => Promise<void>
   getWindowBounds: () => Promise<WidgetBounds>
   setWindowBounds: (bounds: WidgetBounds) => Promise<WidgetBounds>
   /** Legacy no-ops — unused hit-zone bridges. */
@@ -341,7 +346,7 @@ export type NeoCalendarApi = {
   /** Period toolbar footprints for WorkerW embedded click → unlock + action. */
   setClickForwardHitZones: (zones: ClickForwardHitZone[]) => void
   /** Visible day-cell footprints for WorkerW custom double-click → quick edit. */
-  setDayCellHitZones: (zones: DayCellHitZone[]) => void
+  setDayCellHitZones: (zones: DayCellHitZone[], revision: number) => void
   /** Client rects where day double-click must not fire (e.g. header/footer/weekday row). */
   setDayDblClickExcludeZones: (zones: ClientHitRect[]) => void
   setInteractionBusy: (busy: boolean) => void
@@ -350,6 +355,9 @@ export type NeoCalendarApi = {
   onModeChanged: (listener: (status: ModeStatus) => void) => () => void
   /** Main → renderer: open day quick edit after WorkerW double-click unlock. */
   onOpenDayQuickEdit: (listener: (payload: OpenDayQuickEditPayload) => void) => () => void
+  /** Confirm a native double-click against the currently painted calendar. */
+  onCheckEmbeddedDayQuickEdit: (listener: (payload: EmbeddedDayQuickEditCheck) => void) => () => void
+  confirmEmbeddedDayQuickEdit: (id: number) => void
   /** Main → renderer: highlight/focus a day cell (e.g. while a floating quick-edit panel opens). */
   onFocusDayCell: (listener: (payload: FocusDayCellPayload) => void) => () => void
   /** WorkerW embedded: publish view context for floating quick-edit window. */

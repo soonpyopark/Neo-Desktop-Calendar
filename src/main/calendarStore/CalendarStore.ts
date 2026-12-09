@@ -27,7 +27,8 @@ import type {
   EventInput,
   EventListQuery,
   StoreSettings,
-  TagRecord
+  TagRecord,
+  ViewOptions
 } from '../../shared/calendarTypes'
 import type { AppSettings, LaunchMode, WidgetBounds } from '../../shared/ipc'
 import {
@@ -478,18 +479,16 @@ export class CalendarStore {
    * `viewOptions` patches are routed into viewOptionsBySurface[surface] (MDC).
    */
   patchStoreSettings(
-    patch: Partial<StoreSettings>,
+    patch: Omit<Partial<StoreSettings>, 'viewOptions'> & { viewOptions?: Partial<ViewOptions> },
     dayColorsOwnerLoginId?: string | null,
     surface: ClientSurface = 'native'
   ): CalendarStoreSnapshot {
     const cur = this.peekSnapshot()
     const owner = String(dayColorsOwnerLoginId ?? '').trim()
     const clientSurface = normalizeClientSurface(surface)
-    const nextPatch: Partial<StoreSettings> = { ...patch }
+    const { viewOptions: viewOptionsPatch, ...nextPatch } = patch
     // Clients must not rewrite the per-surface map directly.
     delete nextPatch.viewOptionsBySurface
-    const viewOptionsPatch = nextPatch.viewOptions
-    delete nextPatch.viewOptions
 
     if (Object.prototype.hasOwnProperty.call(patch, 'dayColors') && owner) {
       const byLogin = { ...(cur.settings.dayColorsByLoginId ?? {}) }
@@ -1677,11 +1676,16 @@ export class CalendarStore {
     }
 
     const hadSurfaceMap = Boolean(settings.viewOptionsBySurface)
+    const hadLegacyHeaderCollapse = [
+      settings.viewOptions,
+      settings.viewOptionsBySurface?.native,
+      settings.viewOptionsBySurface?.browser
+    ].some((options) => options && Object.prototype.hasOwnProperty.call(options, 'headerCollapsed'))
     const beforeOpacity = `${settings.headerOpacity},${settings.shellOpacity}`
     settings = ensureViewOptionsBySurfaceMigrated(settings)
     settings = upgradeLegacyFactoryOpacity(settings)
     const opacityUpgraded = `${settings.headerOpacity},${settings.shellOpacity}` !== beforeOpacity
-    if (existsSync(this.settingsPath) && (!hadSurfaceMap || opacityUpgraded)) {
+    if (existsSync(this.settingsPath) && (!hadSurfaceMap || hadLegacyHeaderCollapse || opacityUpgraded)) {
       try {
         this.writeSettingsFile(settings, tags)
       } catch (error) {

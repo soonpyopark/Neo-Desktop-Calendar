@@ -1,6 +1,7 @@
 import { DEFAULT_VIEW_OPTIONS, HOLIDAYS_KR_CALENDAR_ID } from './constants.js'
 import {
   compareEventsForDayDisplay,
+  formatEventBarLabelForDay,
   formatDayListExportEventParts,
 } from './eventBarFormat.js'
 import { addDaysToDateKey, expandEventsForRange, getSeriesId } from './eventOccurrences.js'
@@ -114,6 +115,7 @@ export function prepareDayListExportLayout(store, range, options = {}) {
           line: [head, ...details.map((item) => item.text)].join('\n'),
           /** Title line. */
           head,
+          time: formatEventBarLabelForDay(event, dayKey).time,
           /** 설명 / 링크 / 첨부 lines — viewers render them inside a boxed block. */
           details,
           color,

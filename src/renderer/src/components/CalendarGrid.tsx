@@ -23,6 +23,12 @@ import { EventEditor } from './EventEditor'
 import { EventPopover, type EventPopoverAnchor } from './EventPopover'
 import { MonthDayCell, type DaySegment } from './MonthDayCell'
 import {
+  DAY_CELL_SELECTOR,
+  getDayGridViewport,
+  getVisibleDayCellRect,
+  visibleDayCellAtPoint
+} from '../lib/dayCellHitTest'
+import {
   buildAllWeekEventLayouts,
   buildWeekEventLayout
 } from '../../../shared/mdcExport/monthWeekLayout.js'
@@ -50,7 +56,6 @@ import {
   EMBEDDED_FOOTER_LINK_ACTIONS,
   EMBEDDED_HEADER_CHROME_ACTIONS,
   EMBEDDED_MODE_CHROME_ACTIONS,
-  EMBEDDED_RELOAD_CHROME_ACTIONS,
   FOOTER_HINT_ACTIONS,
   PERIOD_TOOLBAR_ACTIONS,
   YEAR_MONTH_OPEN_ACTIONS,
@@ -143,6 +148,7 @@ import {
   HideEventsEyeIcon,
   MonthViewIcon,
   PortraitPreviewIcon,
+  ResetWindowSizeIcon,
   SearchIcon,
   SettingsIcon,
   WebBrowserIcon,
@@ -158,6 +164,7 @@ import {
   headerShellClass,
   iconBtnDisabledClass,
   navBtnClass,
+  periodTitleClass,
   dayListPreviewIconBtnActiveClass,
   dayListPreviewIconBtnClass,
   densityIconBtnClass,
@@ -211,28 +218,9 @@ function toDateKey(year: number, month: number, day: number): string {
   return `${year}-${mm}-${dd}`
 }
 
-/** WorkerW embedded: inflate client hit rects — Sunday column gets extra outer-edge slack. */
-function publishDayCellHitRect(
-  el: HTMLElement,
-  rect: DOMRect,
-  weekStartsOn: 0 | 1
-): { x: number; y: number; width: number; height: number } {
-  const pad = 6
-  let x = Math.round(rect.left) - pad
-  let y = Math.round(rect.top) - pad
-  let width = Math.round(rect.width) + pad * 2
-  let height = Math.round(rect.height) + pad * 2
-
-  if (el.classList.contains('sunday')) {
-    if (weekStartsOn === 0) {
-      x -= 12
-      width += 12
-    } else {
-      width += 12
-    }
-  }
-
-  return { x, y, width, height }
+function dayLayoutStamp(grid: HTMLElement, view: string, scrollEpoch: number): string {
+  const { x, y, width, height } = grid.getBoundingClientRect()
+  return [view, scrollEpoch, grid.scrollLeft, grid.scrollTop, x, y, width, height].join(':')
 }
 
 function parseDateKey(dateKey: string): Date | null {
@@ -623,10 +611,14 @@ export function CalendarGrid({
 
   const chromeRef = useRef<HTMLDivElement | null>(null)
   const periodHeaderRef = useRef<HTMLDivElement | null>(null)
-  const periodRowScroll = usePeriodRowScroll()
+  const periodRowScroll = usePeriodRowScroll(true, periodHeaderRef)
   const [displayOptionsOpen, setDisplayOptionsOpen] = useState(false)
 
   const monthBodyRef = useRef<HTMLDivElement | null>(null)
+  const yearBodyRef = useRef<HTMLDivElement | null>(null)
+  const dayGridScrollEpoch = useRef(0)
+  const dayZoneSnapshot = useRef({ revision: 0, signature: '', stamp: '' })
+  const windowDayPress = useRef<{ cell: HTMLElement; stamp: string; paired: boolean } | null>(null)
   const publishHitZonesRef = useRef<(() => void) | null>(null)
   const lastDayZoneCountRef = useRef(-1)
   const modeEmbeddedRef = useRef({
@@ -770,7 +762,8 @@ export function CalendarGrid({
 
   const eventsHidden = store.settings.viewOptions.eventsHidden
   const completedHidden = store.settings.viewOptions.completedHidden
-  const storedHeaderCollapsed = Boolean(store.settings.viewOptions.headerCollapsed)
+  const headerTitle = normalizeHeaderTitle(store.settings.viewOptions.headerTitle)
+  const storedHeaderCollapsed = !headerTitle.enabled
   const [guestHeaderCollapsed, setGuestHeaderCollapsed] = useState(false)
   const headerCollapsed = canEdit ? storedHeaderCollapsed : guestHeaderCollapsed
   const prevHeaderCollapsedRef = useRef<boolean | null>(null)
@@ -823,6 +816,10 @@ export function CalendarGrid({
     setSettingsOpen(true)
   }, [floatingPanels, openEmbeddedPanel, requireEdit, settingsOpen])
 
+  const dayViewKey = `${viewMode}:${viewDate.getTime()}:${weekStartsOn}`
+  const dayViewKeyRef = useRef(dayViewKey)
+  dayViewKeyRef.current = dayViewKey
+
   // WorkerW-embedded: publish period-toolbar + visible day-cell hit zones.
   useLayoutEffect(() => {
     const api = window.neoCalendar
@@ -835,11 +832,8 @@ export function CalendarGrid({
       const scroller = periodRowScroll.scrollRef.current
       if (scroller?.contains(el)) {
         const clip = scroller.getBoundingClientRect()
-        const period = periodHeaderRef.current
-        const start = period?.querySelector('.header-period-scroll-btn.is-start')?.getBoundingClientRect()
-        const end = period?.querySelector('.header-period-scroll-btn.is-end')?.getBoundingClientRect()
-        left = Math.max(left, clip.left, start ? start.right + 4 : clip.left)
-        right = Math.min(right, clip.right, end ? end.left - 4 : clip.right)
+        left = Math.max(left, clip.left)
+        right = Math.min(right, clip.right)
       }
       const x = Math.round(left)
       const width = Math.round(right) - x
@@ -879,7 +873,7 @@ export function CalendarGrid({
       if (currentMode !== 'desktop' || !isEmbedded) {
         // Window mode still needs these rects so a second click can toggle-close.
         api.setClickForwardHitZones(collectChromeToggleZones())
-        api.setDayCellHitZones([])
+        api.setDayCellHitZones([], 0)
         api.setDayDblClickExcludeZones([])
         return
       }
@@ -909,6 +903,8 @@ export function CalendarGrid({
       const chromeZones = chromeRoot
         ? Array.from(chromeRoot.querySelectorAll<HTMLElement>('[data-toolbar-action]')).flatMap(
             (el) => {
+              // The period toolbar is inside AppChrome but uses separately clipped hit zones.
+              if (periodRoot?.contains(el)) return []
               if (el instanceof HTMLButtonElement && el.disabled) return []
               const action = el.dataset.toolbarAction ?? ''
               if (
@@ -917,8 +913,7 @@ export function CalendarGrid({
                   !EMBEDDED_MODE_CHROME_ACTIONS.has(action) &&
                   !EMBEDDED_EXPORT_CHROME_ACTIONS.has(action) &&
                   !EMBEDDED_AUTH_CHROME_ACTIONS.has(action) &&
-                  !EMBEDDED_HEADER_CHROME_ACTIONS.has(action) &&
-                  !EMBEDDED_RELOAD_CHROME_ACTIONS.has(action))
+                  !EMBEDDED_HEADER_CHROME_ACTIONS.has(action))
               )
                 return []
               const r = el.getBoundingClientRect()
@@ -993,33 +988,23 @@ export function CalendarGrid({
         ...yearMonthZones
       ])
 
-      const vw = window.innerWidth
-      const vh = window.innerHeight
-      const dayZoneSelectors = [
-        '.neo-cal-shell .day-cell[data-date-key]',
-        '.neo-cal-shell .year-day[data-date-key]'
-      ].join(', ')
-      const dayZones = Array.from(
-        document.querySelectorAll<HTMLElement>(dayZoneSelectors)
-      ).flatMap((el) => {
-        const dateKey = el.dataset.dateKey ?? ''
-        if (!dateKey) return []
-        if (el instanceof HTMLButtonElement && el.disabled) return []
-        // Other-month pads must not get WorkerW hit zones (desktop clicks
-        // outside the in-month grid would open prev/next month quick edit).
-        if (el.classList.contains('other-month')) return []
-        const r = el.getBoundingClientRect()
-        if (r.width < 1 || r.height < 1) return []
-        if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) return []
-        const hit = publishDayCellHitRect(el, r, weekStartsOn)
-        return [
-          {
-            ...hit,
-            dateKey
-          }
-        ]
-      })
-      api.setDayCellHitZones(dayZones)
+      const grid = viewMode === 'year' ? yearBodyRef.current : monthBodyRef.current
+      const shell = grid?.closest<HTMLElement>('.neo-cal-shell')
+      const viewport = grid && shell ? getDayGridViewport(grid, shell) : null
+      const dayZones = grid && viewport
+        ? Array.from(grid.querySelectorAll<HTMLElement>(DAY_CELL_SELECTOR)).flatMap((el) => {
+            const dateKey = el.dataset.dateKey
+            const hit = getVisibleDayCellRect(el, viewport)
+            return dateKey && hit ? [{ ...hit, dateKey }] : []
+          })
+        : []
+      const stamp = grid ? dayLayoutStamp(grid, dayViewKey, dayGridScrollEpoch.current) : ''
+      const signature = JSON.stringify([stamp, dayZones])
+      if (signature !== dayZoneSnapshot.current.signature) {
+        const revision = dayZoneSnapshot.current.revision + 1
+        dayZoneSnapshot.current = { stamp, signature, revision }
+        api.setDayCellHitZones(dayZones, revision)
+      }
 
       if (dayZones.length !== lastDayZoneCountRef.current) {
         lastDayZoneCountRef.current = dayZones.length
@@ -1052,23 +1037,30 @@ export function CalendarGrid({
     const chrome = chromeRef.current
     const period = periodHeaderRef.current
     const periodScroll = periodRowScroll.scrollRef.current
-    const body = monthBodyRef.current
+    const body = viewMode === 'year' ? yearBodyRef.current : monthBodyRef.current
     if (chrome) ro.observe(chrome)
     if (period) ro.observe(period)
     if (periodScroll) ro.observe(periodScroll)
     if (periodScroll?.firstElementChild) ro.observe(periodScroll.firstElementChild)
     if (body) ro.observe(body)
     periodScroll?.addEventListener('scroll', publish, { passive: true })
-    body?.addEventListener('scroll', publish, { passive: true })
+    const onDayGridScroll = (): void => {
+      dayGridScrollEpoch.current += 1
+      windowDayPress.current = null
+      publish()
+    }
+    body?.addEventListener('scroll', onDayGridScroll, { passive: true })
     window.addEventListener('resize', publish)
     return () => {
       publishHitZonesRef.current = null
+      dayZoneSnapshot.current = { ...dayZoneSnapshot.current, stamp: '', signature: '' }
+      windowDayPress.current = null
       ro.disconnect()
       periodScroll?.removeEventListener('scroll', publish)
-      body?.removeEventListener('scroll', publish)
+      body?.removeEventListener('scroll', onDayGridScroll)
       window.removeEventListener('resize', publish)
       api.setClickForwardHitZones([])
-      api.setDayCellHitZones([])
+      api.setDayCellHitZones([], 0)
       api.setDayDblClickExcludeZones([])
     }
   }, [
@@ -1076,6 +1068,7 @@ export function CalendarGrid({
     embedded,
     viewMode,
     viewDate,
+    dayViewKey,
     weekStartsOn,
     eventsHidden,
     completedHidden,
@@ -1694,19 +1687,13 @@ export function CalendarGrid({
   }
 
   const openQuickEditFromDate = (date: Date, rect?: DOMRect | null): void => {
-    // Month grid: ignore leading/trailing (other-month) days — no quick edit.
-    if (viewMode === 'month') {
-      const vd = viewDateRef.current
-      if (date.getFullYear() !== vd.getFullYear() || date.getMonth() !== vd.getMonth()) {
-        return
-      }
-    }
+    const vd = viewDateRef.current
     const dateKey = toDateKey(date.getFullYear(), date.getMonth(), date.getDate())
     openQuickEdit(
       {
         day: date.getDate(),
         dateKey,
-        inMonth: true,
+        inMonth: date.getFullYear() === vd.getFullYear() && date.getMonth() === vd.getMonth(),
         isToday: false,
         weekday: date.getDay(),
         date
@@ -1721,17 +1708,25 @@ export function CalendarGrid({
     return api.onFocusDayCell(({ dateKey, clientX, clientY }) => {
       if (clientX != null && clientY != null) {
         if (!modeEmbeddedRef.current.embedded || !userRef.current) return
-        const target = document.elementFromPoint(clientX, clientY)
-        const day = target?.closest<HTMLElement>(
-          '.neo-cal-shell .day-cell:not(.other-month), .neo-cal-shell .year-day:not(.other-month)'
-        )
-        // The native double-click zones have extra edge slack. Select only the
-        // visible day at the actual point, never a gutter or a covered cell.
-        if (!day) return
-        setSelectedKey(day.dataset.dateKey ?? null)
+        const day = visibleDayCellAtPoint(clientX, clientY)
+        if (day?.dataset.dateKey === dateKey) setSelectedKey(dateKey)
         return
       }
       focusDayCellRef.current(dateKey)
+    })
+  }, [])
+
+  useEffect(() => {
+    const api = window.neoCalendar
+    return api?.onCheckEmbeddedDayQuickEdit?.(({ id, revision, dateKey, first, second }) => {
+      if (!modeEmbeddedRef.current.embedded || revision !== dayZoneSnapshot.current.revision) return
+      const firstCell = visibleDayCellAtPoint(first.x, first.y)
+      const secondCell = visibleDayCellAtPoint(second.x, second.y)
+      const grid = secondCell?.closest<HTMLElement>('.month-body, .year-view')
+      if (!grid || firstCell !== secondCell || secondCell?.dataset.dateKey !== dateKey) return
+      if (dayLayoutStamp(grid, dayViewKeyRef.current, dayGridScrollEpoch.current) !==
+          dayZoneSnapshot.current.stamp) return
+      api.confirmEmbeddedDayQuickEdit(id)
     })
   }, [])
 
@@ -1829,16 +1824,13 @@ export function CalendarGrid({
         ...Array.from(EMBEDDED_AUTH_CHROME_ACTIONS),
         ...Array.from(EMBEDDED_HEADER_CHROME_ACTIONS),
         ...Array.from(EMBEDDED_FOOTER_HINT_ACTIONS),
-        ...Array.from(EMBEDDED_FOOTER_LINK_ACTIONS),
-        ...Array.from(EMBEDDED_RELOAD_CHROME_ACTIONS)
+        ...Array.from(EMBEDDED_FOOTER_LINK_ACTIONS)
       ])
       if (!toolbarActionSet.has(action) && !chromeActionSet.has(action)) return
-      if (action === CHROME_TOOLBAR_ACTIONS.reload) {
-        window.location.reload()
-        return
-      }
       if (action === CHROME_TOOLBAR_ACTIONS.editHeaderTitle) {
-        openHeaderTitleEditorRef.current()
+        if (chromeRef.current?.querySelector(`[data-toolbar-action="${action}"]`)) {
+          openHeaderTitleEditorRef.current()
+        }
         return
       }
       const yearMonthIndex = parseYearMonthOpenAction(action)
@@ -2088,20 +2080,30 @@ export function CalendarGrid({
     }
   }
 
-  const handleAuthToggle = (): void => {
+  const resetWindowSize = async (): Promise<void> => {
+    if (!window.neoCalendar?.resetWindowSize || modeBusy || !switchReady) return
+    setModeBusy(true)
+    try {
+      await window.neoCalendar.resetWindowSize()
+    } catch (error) {
+      await alert(error instanceof Error ? error.message : '크기를 초기화하지 못했습니다.')
+    } finally {
+      setModeBusy(false)
+    }
+  }
+
+  const handleAuthToggle = async (): Promise<void> => {
     const authenticated =
       Boolean(user) || (isBrowserNeoCalendarHost() && hasBrowserAuthToken())
     if (authenticated) {
-      void window.neoCalendar
-        .logout()
-        .then(async () => {
-          onUserChange(null)
-          setSettingsOpen(false)
-          await refresh()
-        })
-        .catch(async (error) => {
-          await alert(error instanceof Error ? error.message : '로그아웃에 실패했습니다.')
-        })
+      try {
+        await window.neoCalendar.logout()
+        onUserChange(null)
+        setSettingsOpen(false)
+        await refresh()
+      } catch (error) {
+        await alert(error instanceof Error ? error.message : '로그아웃에 실패했습니다.')
+      }
       return
     }
     setLoginError(null)
@@ -2441,7 +2443,7 @@ export function CalendarGrid({
     void patchStoreSettings({
       viewOptions: {
         ...store.settings.viewOptions,
-        headerCollapsed: !headerCollapsed
+        headerTitle: { ...headerTitle, enabled: headerCollapsed }
       }
     }).catch(async (error) => {
       await alert(error instanceof Error ? error.message : '헤더 표시를 저장하지 못했습니다.')
@@ -2523,7 +2525,7 @@ export function CalendarGrid({
         segments={segmentsForDay(cell, weeks)}
         calendarsById={calendarsById}
         tags={store.tags}
-        selected={cell.inMonth && selectedKey === cell.dateKey}
+        selected={selectedKey === cell.dateKey}
         isKrHoliday={holidayKeys.has(cell.dateKey)}
         dayColor={dayColors[cell.dateKey] ?? null}
         dayHighlight={dayHighlights[cell.dateKey] ?? null}
@@ -2550,7 +2552,7 @@ export function CalendarGrid({
   goToMonthViewRef.current = goToMonthView
 
   const renderYearView = (): ReactElement => (
-    <div className="year-view flex-1">
+    <div ref={yearBodyRef} className="year-view flex-1">
       {Array.from({ length: 12 }, (_, monthIndex) => {
         const weeks = buildMonthWeeks(year, monthIndex, weekStartsOn)
         return (
@@ -2643,6 +2645,45 @@ export function CalendarGrid({
 
   const captureToolbarOnHover = !embedded
 
+  const scrollToolbarByStep = (dir: -1 | 1): void => {
+    periodRowScroll.scrollByStep(dir, 'instant')
+    publishHitZonesRef.current?.()
+  }
+
+  const captureWindowDayPress = (event: MouseEvent<HTMLDivElement>): void => {
+    if (embedded || viewMode === 'year') return
+    const previous = windowDayPress.current
+    windowDayPress.current = null
+    if (event.button !== 0) return
+    const grid = monthBodyRef.current
+    const cell = visibleDayCellAtPoint(event.clientX, event.clientY)
+    if (!grid || !cell || !grid.contains(cell)) return
+    const stamp = dayLayoutStamp(grid, dayViewKey, dayGridScrollEpoch.current)
+    const rect = cell.getBoundingClientRect()
+    const cellStamp = `${stamp}:${rect.x}:${rect.y}:${rect.width}:${rect.height}`
+    windowDayPress.current = {
+      cell,
+      stamp: cellStamp,
+      paired: event.detail === 2 && previous?.cell === cell && previous.stamp === cellStamp
+    }
+  }
+
+  const validateWindowDayDoubleClick = (event: MouseEvent<HTMLDivElement>): void => {
+    if (embedded || viewMode === 'year' ||
+        !(event.target instanceof Element) || !event.target.closest('.day-cell')) return
+    const previous = windowDayPress.current
+    windowDayPress.current = null
+    const grid = monthBodyRef.current
+    const cell = visibleDayCellAtPoint(event.clientX, event.clientY)
+    if (grid && cell && previous?.paired && previous.cell === cell) {
+      const rect = cell.getBoundingClientRect()
+      const stamp = dayLayoutStamp(grid, dayViewKey, dayGridScrollEpoch.current)
+      if (previous.stamp === `${stamp}:${rect.x}:${rect.y}:${rect.width}:${rect.height}`) return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
   return (
     <div
       className={cn(
@@ -2656,11 +2697,12 @@ export function CalendarGrid({
           '--event-letter-width': String(eventLetterWidth)
         } as CSSProperties
       }
+      onMouseDownCapture={captureWindowDayPress}
+      onDoubleClickCapture={validateWindowDayDoubleClick}
     >
       <header
         className={cn(
           headerShellClass,
-          headerCollapsed && 'gap-0',
           !embedded && 'interaction-ui',
           mode === 'window' && 'is-window-mode'
         )}
@@ -2671,26 +2713,23 @@ export function CalendarGrid({
           event.stopPropagation()
         }}
       >
-        {!headerCollapsed ? (
         <AppChrome
           mode={mode}
           embedded={embedded}
           user={user}
           loggedIn={canEdit}
-          headerTitle={store.settings.viewOptions.headerTitle}
+          headerTitle={headerTitle}
+          collapsed={headerCollapsed}
           chromeRef={chromeRef}
           onHeaderTitleEdit={openHeaderTitleEditor}
           onAuthToggle={handleAuthToggle}
           onLoginRequired={promptLogin}
-        />
-        ) : null}
-
+          periodToolbar={
         <div
           ref={periodHeaderRef}
           className={cn(
             'header-period-row interaction-ui flex shrink-0 items-center',
-            periodRowScroll.canScrollLeft && 'is-overflow-start',
-            periodRowScroll.canScrollRight && 'is-overflow-end'
+            periodRowScroll.overflowing && 'has-overflow'
           )}
           data-shell-chrome="period-header"
           onDoubleClick={(event) => {
@@ -2710,7 +2749,7 @@ export function CalendarGrid({
               data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.periodScrollPrev}
               aria-label="메뉴 왼쪽으로"
               title="메뉴 왼쪽으로"
-              onClick={() => periodRowScroll.scrollByStep(-1)}
+              onClick={() => scrollToolbarByStep(-1)}
             >
               <ChevronLeftIcon />
             </InteractionUI>
@@ -2725,6 +2764,32 @@ export function CalendarGrid({
             {...periodRowScroll.scrollerProps}
           >
             <div className="header-period-scroll-inner">
+          <div className="period-toolbar-group" role="group" aria-label="보기 모드">
+            {VIEW_MODE_OPTIONS.map(({ value, label, Icon }) => (
+              <InteractionUI
+                key={value}
+                as="button"
+                className={cn(
+                  viewMode === value ? viewModeIconBtnActiveClass : viewModeIconBtnClass,
+                  !canEdit && LOGIN_MUTED_CLASS
+                )}
+                captureOnHover={captureToolbarOnHover}
+                data-toolbar-action={
+                  value === 'year'
+                    ? PERIOD_TOOLBAR_ACTIONS.viewYear
+                    : value === 'week'
+                      ? PERIOD_TOOLBAR_ACTIONS.viewWeek
+                      : PERIOD_TOOLBAR_ACTIONS.viewMonth
+                }
+                aria-label={`${label} 보기`}
+                aria-pressed={viewMode === value}
+                title={!canEdit ? LOGIN_REQUIRED_TITLE : `${label} 보기`}
+                onClick={() => handleViewModeChange(value)}
+              >
+                <Icon />
+              </InteractionUI>
+            ))}
+          </div>
           <div className="period-toolbar-group" role="group" aria-label="날짜 탐색">
             {viewMode === 'month' && (
               <InteractionUI
@@ -2765,7 +2830,7 @@ export function CalendarGrid({
             </InteractionUI>
 
             <div className="mx-1 flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
-              <h1 className="m-0 text-[19px] font-semibold leading-7 tracking-tight text-gcal-heading">
+              <h1 className={periodTitleClass}>
                 {periodTitle}
               </h1>
               {lunarMonthLabel ? (
@@ -2856,32 +2921,6 @@ export function CalendarGrid({
             >
               <SearchIcon />
             </InteractionUI>
-          </div>
-          <div className="period-toolbar-group" role="group" aria-label="보기 모드">
-            {VIEW_MODE_OPTIONS.map(({ value, label, Icon }) => (
-              <InteractionUI
-                key={value}
-                as="button"
-                className={cn(
-                  viewMode === value ? viewModeIconBtnActiveClass : viewModeIconBtnClass,
-                  !canEdit && LOGIN_MUTED_CLASS
-                )}
-                captureOnHover={captureToolbarOnHover}
-                data-toolbar-action={
-                  value === 'year'
-                    ? PERIOD_TOOLBAR_ACTIONS.viewYear
-                    : value === 'week'
-                      ? PERIOD_TOOLBAR_ACTIONS.viewWeek
-                      : PERIOD_TOOLBAR_ACTIONS.viewMonth
-                }
-                aria-label={`${label} 보기`}
-                aria-pressed={viewMode === value}
-                title={!canEdit ? LOGIN_REQUIRED_TITLE : `${label} 보기`}
-                onClick={() => handleViewModeChange(value)}
-              >
-                <Icon />
-              </InteractionUI>
-            ))}
             <InteractionUI
               as="button"
               className={cn(
@@ -3223,6 +3262,20 @@ export function CalendarGrid({
             >
               <WindowModeIcon />
             </InteractionUI>
+            {window.neoCalendar?.resetWindowSize ? (
+              <InteractionUI
+                as="button"
+                className={cn(desktopModeIconBtnClass, densityIconBtnClass, iconBtnDisabledClass)}
+                captureOnHover={captureToolbarOnHover}
+                data-toolbar-action={CHROME_TOOLBAR_ACTIONS.resetWindowSize}
+                aria-label="크기 초기화"
+                title="달력 크기와 일정 글자 크기·자간·장평을 기본값으로 초기화"
+                disabled={modeBusy || !switchReady}
+                onClick={() => void resetWindowSize()}
+              >
+                <ResetWindowSizeIcon />
+              </InteractionUI>
+            ) : null}
             <InteractionUI
               as="button"
               className={cn(
@@ -3254,12 +3307,14 @@ export function CalendarGrid({
               data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.periodScrollNext}
               aria-label="메뉴 오른쪽으로"
               title="메뉴 오른쪽으로"
-              onClick={() => periodRowScroll.scrollByStep(1)}
+              onClick={() => scrollToolbarByStep(1)}
             >
               <ChevronRightIcon />
             </InteractionUI>
           ) : null}
         </div>
+          }
+        />
       </header>
 
       {desktopRecovery ? (
@@ -3374,7 +3429,6 @@ export function CalendarGrid({
         </div>
       )}
 
-      {!headerCollapsed ? (
       <footer
         className={cn(footerShellClass, 'interaction-ui')}
         data-shell-chrome="footer"
@@ -3471,7 +3525,6 @@ export function CalendarGrid({
         </div>
         <SiteLink />
       </footer>
-      ) : null}
 
       {inlineOverlays ? (
         <SearchPanel
@@ -3543,7 +3596,7 @@ export function CalendarGrid({
           void patchStoreSettings({
             viewOptions: {
               ...store.settings.viewOptions,
-              headerTitle: normalizeHeaderTitle({ ...next, enabled: true })
+              headerTitle: normalizeHeaderTitle({ ...next, enabled: headerTitle.enabled })
             }
           }).catch(async (error) => {
             await alert(

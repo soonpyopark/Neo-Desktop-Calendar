@@ -286,13 +286,6 @@ textarea {
   overflow: hidden;
 }
 
-/* Fold hides the footer — the grid is the bottom chrome and must keep the curve. */
-.neo-cal-shell.is-rounded-corners.is-header-collapsed > .month-view,
-.neo-cal-shell.is-rounded-corners.is-header-collapsed > .year-view {
-  border-bottom: 1px solid var(--gcal-border-light);
-  border-radius: 0 0 10px 10px;
-}
-
 /* Month grid week rows already draw the separator — avoid a double line above footer. */
 .month-view:not(.week-view) + .neo-mdc-chrome[data-shell-chrome='footer'] {
   border-top: none;
@@ -316,11 +309,78 @@ textarea {
   );
 }
 
+.neo-mdc-chrome[data-shell-chrome='header'] {
+  container-type: inline-size;
+}
+
+.app-chrome-layout {
+  display: grid;
+  grid-template:
+    'brand auth' auto
+    'period period' auto / minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  reading-flow: grid-rows;
+}
+
+.app-chrome-brand {
+  grid-area: brand;
+}
+
+.app-chrome-auth {
+  grid-area: auth;
+}
+
+.app-chrome-logout {
+  min-inline-size: 4.75rem;
+  padding-inline: 0.5rem;
+  white-space: nowrap;
+}
+
+.app-chrome-header-title-slot {
+  grid-row: 1 / 2;
+  grid-column: 1 / -1;
+}
+
 .neo-mdc-chrome.is-window-mode .app-chrome-drag {
   -webkit-app-region: drag;
-  flex: 1;
   min-height: 36px;
-  align-items: center;
+}
+
+.is-header-collapsed > .neo-mdc-chrome[data-shell-chrome='header'] {
+  padding-block: 0.25rem;
+}
+
+.is-header-collapsed .app-chrome-layout {
+  grid-template: 'brand period auth' auto / max-content minmax(0, 1fr) max-content;
+}
+
+.is-header-collapsed .app-chrome-brand {
+  min-height: 0;
+}
+
+.is-header-collapsed .app-chrome-brand-label {
+  font-size: clamp(0.75rem, 3.8cqi, 1.375rem);
+}
+
+.is-header-collapsed .app-chrome-auth button {
+  height: 1.75rem;
+}
+
+/* When a single row would leave too little room to scroll, keep the full logo
+   and auth on top without bringing back the personal title. */
+@container (max-width: 425px) {
+  .is-header-collapsed .app-chrome-layout {
+    grid-template:
+      'brand auth' auto
+      'period period' auto / minmax(0, 1fr) auto;
+  }
+
+  .is-header-collapsed .app-chrome-logout {
+    min-inline-size: 4rem;
+    padding-inline: 0.375rem;
+    font-size: 0.75rem;
+  }
 }
 
 /* Period row / header chrome empty space moves the window; controls stay clickable.
@@ -351,6 +411,7 @@ textarea {
 
 /* Period row — compact controls (glyph scale matches row-1 icons). */
 .header-period-row {
+  grid-area: period;
   position: relative;
   min-width: 0;
   width: 100%;
@@ -370,7 +431,13 @@ textarea {
 
 .header-period-scroll.is-centered {
   display: flex;
-  justify-content: center;
+  justify-content: safe center;
+}
+
+.header-period-row.has-overflow > .header-period-scroll {
+  margin-inline: 2rem;
+  width: calc(100% - 4rem);
+  -webkit-app-region: no-drag;
 }
 
 .header-period-scroll.is-dragging {
@@ -401,13 +468,15 @@ textarea {
   padding-inline-start: 0.4rem;
 }
 
-.header-period-row button {
+.header-period-row button,
+.day-list-preview-navigation button {
   border: 1px solid transparent;
   background: transparent;
   color: var(--gcal-body);
 }
 
-.header-period-row button:not(:disabled):hover {
+.header-period-row button:not(:disabled):hover,
+.day-list-preview-navigation button:not(:disabled):hover {
   background: var(--gcal-surface-2);
 }
 
@@ -463,27 +532,6 @@ textarea {
 .header-period-row .header-period-scroll-btn {
   background: var(--gcal-surface);
   border-color: var(--gcal-border);
-}
-
-.header-period-row.is-overflow-start::before,
-.header-period-row.is-overflow-end::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2rem;
-  z-index: 1;
-  pointer-events: none;
-}
-
-.header-period-row.is-overflow-start::before {
-  left: 0;
-  background: linear-gradient(to right, var(--gcal-page, #fff), transparent);
-}
-
-.header-period-row.is-overflow-end::after {
-  right: 0;
-  background: linear-gradient(to left, var(--gcal-page, #fff), transparent);
 }
 
 .header-period-row svg {
@@ -1272,195 +1320,130 @@ input[type='search']::-ms-clear,
   border-top-color: var(--neo-panel-divider);
 }
 
-/* Portrait day-list preview — same 날짜/내용 table as the PDF export. */
+/* Portrait day-list preview; exported layouts have their own presentation. */
 .day-list-preview-shell {
   min-width: 0;
-  /* Light green header / date column matching the PDF export palette. */
   --day-list-font-scale: 1;
-  /* Base 날짜/내용 text size; the − / + buttons scale it. */
   --day-list-font-size: calc(11pt * var(--day-list-font-scale));
-  --day-list-head-bg: #deebd6;
-  --day-list-date-bg: #deebd6;
-  --day-list-weekend-bg: #fff2cc;
-  --day-list-detail-bg: #e5e0ec;
-  --day-list-detail-border: #b9a3d6;
-  /* Table grid — same tone as the PDF export so both read as one document. */
-  --day-list-grid-border: #a3af97;
-  /* 날짜/내용 머리글 + 평일 날짜·요일 글자. */
-  --day-list-text: #3a3858;
-  border: 1px solid var(--gcal-border);
-  background-color: var(--gcal-page-solid);
+  --day-list-paper: color-mix(in srgb, var(--gcal-in-month-fill) 28%, var(--gcal-page-solid));
+  --day-list-chrome: color-mix(in srgb, var(--neo-header-fill) 28%, var(--gcal-page-solid));
+  --day-list-head-bg: color-mix(in srgb, var(--day-list-chrome) 94%, var(--gcal-heading));
+  --day-list-content-bg: #fff;
+  --day-list-detail-bg: #f5f5f5;
+  --day-list-grid-border: color-mix(in srgb, var(--gcal-grid-line) 68%, var(--day-list-paper));
+  border: 1px solid var(--day-list-grid-border);
+  background-color: var(--day-list-paper);
   color: var(--gcal-heading);
 }
 
 .dark .day-list-preview-shell {
-  --day-list-head-bg: #2f3a2a;
-  --day-list-date-bg: #29312440;
-  --day-list-weekend-bg: #3a2f2740;
-  --day-list-detail-bg: #332c3e66;
-  --day-list-detail-border: #6b5c85;
-  --day-list-grid-border: #6d7864;
-  /* 어두운 배경에서 #3a3858 은 읽히지 않으므로 다크 모드는 기본 제목색을 쓴다. */
-  --day-list-text: var(--gcal-heading);
+  --day-list-content-bg: var(--gcal-page-solid);
+  --day-list-detail-bg: var(--gcal-surface);
+}
+
+/* Keep the selected hue visible while keeping arbitrary custom fills in the theme's contrast range. */
+@supports (color: oklch(from white clamp(0.9, l, 1) c h)) {
+  .day-list-preview-shell {
+    --day-list-lightness-min: 0.9;
+    --day-list-lightness-max: 1;
+    --day-list-paper: oklch(from var(--gcal-in-month-fill) clamp(var(--day-list-lightness-min), l, var(--day-list-lightness-max)) min(c, 0.09) h);
+    --day-list-chrome: oklch(from var(--neo-header-fill) clamp(var(--day-list-lightness-min), l, var(--day-list-lightness-max)) min(c, 0.09) h);
+  }
+
+  .dark .day-list-preview-shell {
+    --day-list-lightness-min: 0.22;
+    --day-list-lightness-max: 0.39;
+  }
 }
 
 .day-list-preview-header {
-  position: relative;
   display: flex;
+  flex-direction: column;
   min-width: 0;
   flex-shrink: 0;
-  align-items: center;
-  border-bottom: 1px solid var(--neo-panel-divider);
+  gap: 0.375rem;
   padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--day-list-grid-border);
+  background-color: var(--day-list-chrome);
 }
 
-.day-list-preview-header-scroll {
-  min-width: 0;
-  width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-  cursor: grab;
-  touch-action: pan-x;
-}
-
-.day-list-preview-header-scroll.is-dragging {
-  cursor: grabbing;
-}
-
-.day-list-preview-header-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.day-list-preview-header-scroll-inner {
+.day-list-preview-header-core,
+.day-list-preview-navigation,
+.day-list-preview-primary-actions,
+.day-list-preview-menu-tabs,
+.day-list-preview-menu-options {
   display: flex;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
+  gap: 0.25rem;
+}
+
+.day-list-preview-header-core {
   justify-content: space-between;
-  gap: 0.5rem;
-  min-width: max-content;
-  width: max(100%, max-content);
 }
 
-.day-list-preview-header-scroll-btn {
-  position: absolute;
-  top: 50%;
-  z-index: 2;
+.day-list-preview-navigation {
+  gap: 0.2rem;
+}
+
+.day-list-preview-primary-actions {
+  margin-left: auto;
+}
+
+.day-list-preview-menu-options {
+  border-radius: 0.5rem;
+  background: var(--day-list-head-bg);
+  padding: 0.25rem;
+}
+
+.day-list-preview-menu-tabs button,
+.day-list-preview-menu-options button,
+.day-list-preview-quick-action {
   display: inline-flex;
-  height: 1.75rem;
-  width: 1.75rem;
-  transform: translateY(-50%);
   align-items: center;
-  justify-content: center;
-  border: 1px solid var(--gcal-border);
-  border-radius: 0.375rem;
-  background: var(--gcal-surface);
+  gap: 0.25rem;
+  min-height: 1.625rem;
+  padding: 0.1rem 0.45rem;
+  border: 1px solid var(--day-list-grid-border);
+  border-radius: 0.4rem;
+  background: var(--day-list-paper);
   color: var(--gcal-heading);
-  cursor: pointer;
-}
-
-.day-list-preview-header-scroll-btn.is-start {
-  left: 0.35rem;
-}
-
-.day-list-preview-header-scroll-btn.is-end {
-  right: 0.35rem;
-}
-
-.day-list-preview-header-scroll-btn:hover {
-  background: var(--gcal-surface-2);
-}
-
-.day-list-preview-header.is-overflow-start::before,
-.day-list-preview-header.is-overflow-end::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2rem;
-  z-index: 1;
-  pointer-events: none;
-}
-
-.day-list-preview-header.is-overflow-start::before {
-  left: 0;
-  background: linear-gradient(to right, var(--gcal-surface), transparent);
-}
-
-.day-list-preview-header.is-overflow-end::after {
-  right: 0;
-  background: linear-gradient(to left, var(--gcal-surface), transparent);
-}
-
-.day-list-preview-title {
-  margin: 0;
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.75rem;
+  font-size: 0.75rem;
   white-space: nowrap;
-  color: var(--gcal-heading);
-}
-
-/* 헤더 [이전년도][이전월][다음월][다음년도] — 네모 연한 노랑. */
-.day-list-preview-nav {
-  display: inline-flex;
-  height: 1.75rem;
-  width: 1.75rem;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
   cursor: pointer;
-  border: 1px solid color-mix(in srgb, #e6c84c 45%, var(--gcal-border));
-  border-radius: 0.375rem;
-  background: #fff2cc;
-  padding: 0;
-  color: var(--gcal-heading);
-  transition: background-color 0.15s, color 0.15s;
 }
 
-.day-list-preview-nav:hover {
-  background: #ffe599;
-}
-
-.dark .day-list-preview-nav {
-  border-color: color-mix(in srgb, #c9a227 40%, var(--gcal-border));
-  background: #3a2f2740;
-  color: var(--gcal-heading);
-}
-
-.dark .day-list-preview-nav:hover {
-  background: color-mix(in srgb, #fff2cc 18%, var(--gcal-surface-2));
-}
-
-/* 헤더 이동 묶음의 [오늘] — 아이콘보다 가지만 넓혀 「오늘」이 덜 답답하게. */
-.day-list-preview-today {
-  display: inline-flex;
-  height: 1.75rem;
-  width: auto;
-  min-width: 2.75rem;
-  flex-shrink: 0;
-  align-items: center;
+.day-list-preview-icon-action {
   justify-content: center;
-  cursor: pointer;
-  border: 1px solid var(--gcal-border);
-  border-radius: 0.375rem;
-  background: var(--gcal-red-soft);
-  padding: 0 0.45rem;
-  font-size: 0.625rem;
-  font-weight: 700;
+  min-width: 1.625rem;
+  padding-inline: 0.25rem;
+}
+
+.day-list-preview-disclosure-icon {
+  font-size: 1rem;
   line-height: 1;
-  letter-spacing: -0.02em;
-  color: var(--gcal-heading);
-  transition: background-color 0.15s, color 0.15s;
 }
 
-.day-list-preview-today:hover {
-  background: #fad2cf;
+.day-list-preview-menu-tabs button[aria-expanded='true'],
+.day-list-preview-menu-options button[aria-pressed='true'],
+.day-list-preview-menu-tabs button:hover,
+.day-list-preview-menu-options button:not(:disabled):hover,
+.day-list-preview-quick-action:not(:disabled):hover {
+  background: color-mix(in srgb, var(--gcal-blue) 14%, var(--day-list-paper));
+  color: var(--gcal-blue);
 }
 
-.dark .day-list-preview-today:hover {
-  background: var(--gcal-surface-2);
+.day-list-preview-menu-options button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.day-list-preview-menu-options output {
+  min-width: 3rem;
+  text-align: center;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .day-list-preview-header .day-quick-edit-close:disabled {
@@ -1469,13 +1452,13 @@ input[type='search']::-ms-clear,
 }
 
 .day-list-preview-header .day-quick-edit-close.is-active {
-  background: var(--gcal-surface-2);
+  background: var(--day-list-head-bg);
   color: var(--gcal-blue);
 }
 
 .day-list-preview-row {
   display: grid;
-  grid-template-columns: calc(105px * var(--day-list-font-scale)) minmax(0, 1fr);
+  grid-template-columns: min(clamp(5.25rem, 19%, 9rem), 36%) minmax(0, 1fr);
   border-bottom: 1px solid var(--day-list-grid-border);
 }
 
@@ -1491,20 +1474,21 @@ input[type='search']::-ms-clear,
 .day-list-preview-row--head .day-list-preview-content {
   padding-top: 0.375rem;
   padding-bottom: 0.375rem;
-  text-align: center;
-  color: var(--day-list-text);
+  color: var(--gcal-heading);
 }
 
 .day-list-preview-date {
-  --day-list-date-cell-bg: var(--day-list-date-bg);
-  border-right: 1px solid var(--day-list-grid-border);
-  background: var(--day-list-date-cell-bg);
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  min-width: 0;
+  gap: 0.25rem;
   padding: 0.375rem 0.5rem;
-  text-align: center;
-  white-space: nowrap;
-  font-size: var(--day-list-font-size);
+  font-size: calc(0.82 * var(--day-list-font-size));
+  overflow-wrap: anywhere;
   font-weight: 600;
-  color: var(--day-list-text);
+  color: var(--gcal-heading);
 }
 
 .day-list-preview-row--head .day-list-preview-date {
@@ -1515,21 +1499,41 @@ input[type='search']::-ms-clear,
   cursor: pointer;
 }
 
-/* 휴일 / 토 / 일: 내용칸과 같은 배경으로 행 전체가 하나로 읽힌다. */
-.day-list-preview-date.is-weekend {
-  --day-list-date-cell-bg: var(--day-list-weekend-bg);
+.day-list-preview-date.is-openable:hover {
+  background: color-mix(in srgb, var(--gcal-blue) 8%, transparent);
 }
 
-.day-list-preview-date.is-openable:hover {
-  background: color-mix(in srgb, var(--gcal-blue) 12%, var(--day-list-date-cell-bg));
+.day-list-preview-date-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.day-list-preview-today-badge {
+  padding: 0.1em 0.45em;
+  border-radius: 1em;
+  background: color-mix(in srgb, var(--gcal-blue) 20%, var(--day-list-paper));
+  color: var(--gcal-heading);
+  font-size: 0.75em;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .day-list-preview-date.is-sunday {
-  color: var(--gcal-sunday);
+  --day-list-weekend-fill: var(--gcal-sunday-fill);
+  --day-list-weekend-ink: var(--gcal-sunday);
 }
 
 .day-list-preview-date.is-saturday {
-  color: var(--gcal-saturday);
+  --day-list-weekend-fill: var(--gcal-saturday-fill);
+  --day-list-weekend-ink: var(--gcal-saturday);
+}
+
+.day-list-preview-date:is(.is-sunday, .is-saturday) .day-list-preview-date-label {
+  padding-inline: 0.25em;
+  border-radius: 0.3rem;
+  background: color-mix(in srgb, var(--day-list-weekend-fill) 30%, var(--day-list-paper));
+  color: color-mix(in srgb, var(--day-list-weekend-ink) 50%, var(--gcal-heading));
 }
 
 .day-list-preview-content {
@@ -1539,15 +1543,38 @@ input[type='search']::-ms-clear,
   color: var(--gcal-body);
 }
 
-.day-list-preview-content.is-weekend {
-  background: var(--day-list-weekend-bg);
+.day-list-preview-row:not(.day-list-preview-row--head) > .day-list-preview-content {
+  background-color: var(--day-list-content-bg);
+}
+
+.day-list-preview-event-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.375rem;
+}
+
+.day-list-preview-event-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 100%;
+}
+
+.day-list-preview-detail-counts {
+  font-size: 0.75rem;
+  color: var(--gcal-body);
 }
 
 .day-list-preview-line {
   display: flex;
   align-items: flex-start;
+  flex: 1 1 10rem;
+  min-width: 0;
   gap: 0.375rem;
   margin: 0;
+  color: var(--gcal-heading);
+  font-weight: 600;
   white-space: pre-wrap;
   word-break: break-word;
   border-radius: 0.25rem;
@@ -1561,6 +1588,24 @@ input[type='search']::-ms-clear,
   background: color-mix(in srgb, var(--gcal-blue) 10%, transparent);
 }
 
+.day-list-preview-time {
+  flex-shrink: 0;
+  color: var(--gcal-blue);
+  font-variant-numeric: tabular-nums;
+}
+
+.day-list-preview-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  margin: 0.2em 0 0.2em 1.05em;
+  font-size: 0.9em;
+  color: var(--gcal-body);
+}
+
 /* `(완료)` marker — matches PDF/Excel day-list accent. */
 .day-list-preview-completed {
   color: #0070ce;
@@ -1571,12 +1616,11 @@ input[type='search']::-ms-clear,
   margin-top: 0.25em;
 }
 
-/* 설명 / 링크 / 첨부 block — light purple card under the title line. */
 .day-list-preview-details {
   margin: 0.25em 0 0.35em 1.05em;
-  border: 1px solid var(--day-list-detail-border);
+  border: 1px solid var(--day-list-grid-border);
   border-radius: 0.25rem;
-  background: var(--day-list-detail-bg);
+  background-color: var(--day-list-detail-bg);
   padding: 0.4em 0.6em;
   color: var(--gcal-body);
 }
@@ -1636,15 +1680,15 @@ input[type='search']::-ms-clear,
   align-self: center;
 }
 
-/* Image attachment — preview inside the purple detail box. */
+/* Image attachment — preview inside the detail box. */
 .day-list-preview-detail-thumb {
   display: block;
   max-width: min(100%, calc(220px * var(--day-list-font-scale)));
   margin: 0;
   padding: 0;
-  border: 1px solid color-mix(in srgb, var(--day-list-detail-border) 70%, transparent);
+  border: 1px solid var(--day-list-grid-border);
   border-radius: 0.35rem;
-  background: color-mix(in srgb, #fff 55%, var(--day-list-detail-bg));
+  background: var(--day-list-content-bg);
   overflow: hidden;
   cursor: pointer;
   line-height: 0;
@@ -1656,9 +1700,9 @@ input[type='search']::-ms-clear,
   background:
     linear-gradient(
       110deg,
-      color-mix(in srgb, #fff 35%, var(--day-list-detail-bg)) 25%,
-      color-mix(in srgb, #fff 70%, var(--day-list-detail-bg)) 50%,
-      color-mix(in srgb, #fff 35%, var(--day-list-detail-bg)) 75%
+      color-mix(in srgb, var(--gcal-heading) 10%, var(--day-list-content-bg)) 25%,
+      var(--day-list-content-bg) 50%,
+      color-mix(in srgb, var(--gcal-heading) 10%, var(--day-list-content-bg)) 75%
     );
   background-size: 200% 100%;
   animation: day-list-thumb-shimmer 1.2s ease-in-out infinite;
@@ -1687,11 +1731,6 @@ input[type='search']::-ms-clear,
   }
 }
 
-.dark .day-list-preview-detail-thumb {
-  background: color-mix(in srgb, #000 25%, var(--day-list-detail-bg));
-  border-color: color-mix(in srgb, var(--day-list-detail-border) 90%, #e8eaed);
-}
-
 .day-list-preview-dot {
   margin-top: 0.42em;
   height: 0.67em;
@@ -1713,8 +1752,8 @@ input[type='search']::-ms-clear,
   flex-shrink: 0;
   align-items: center;
   gap: 0.25rem;
-  border-bottom: 1px solid var(--neo-panel-divider);
-  background: var(--gcal-surface-2);
+  border-bottom: 1px solid var(--day-list-grid-border);
+  background: var(--day-list-head-bg);
   padding: 0.3125rem 0.5rem;
 }
 
@@ -3869,11 +3908,7 @@ html.neo-panel-window.dark form.shell-solid-surface.rounded-lg {
   color: var(--gcal-heading);
 }
 
-.event-copy-date-flyout-confirm {
-  background: var(--gcal-blue, #1a73e8);
-  color: #fff;
-}
-
+.event-copy-date-flyout-confirm,
 .event-copy-date-flyout-move {
   background: var(--gcal-blue-soft, #e8f0fe);
   color: var(--gcal-blue, #1a73e8);
@@ -4969,7 +5004,8 @@ html.neo-panel-window .settings-panel-shell {
 
 .skin-preset-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  /* Seven columns at most; the 3rem deduction is our six 0.5rem gaps. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(3.5rem, calc((100% - 3rem) / 7))), 1fr));
   gap: 0.5rem;
   margin: 0 0 1rem;
 }
@@ -4991,6 +5027,11 @@ html.neo-panel-window .settings-panel-shell {
   background: var(--gcal-hover-panel);
 }
 
+.skin-preset-card:focus-visible {
+  outline: 2px solid var(--gcal-focus-ring-outer);
+  outline-offset: 2px;
+}
+
 .skin-preset-card.is-active {
   border-color: var(--gcal-blue);
   box-shadow: 0 0 0 2px var(--gcal-blue-soft);
@@ -5009,22 +5050,24 @@ html.neo-panel-window .settings-panel-shell {
   height: 8px;
 }
 
-.skin-preset-preview-days {
-  display: flex;
-  height: 16px;
+.skin-preset-preview-footer {
+  display: block;
+  height: 5px;
 }
 
-.skin-preset-preview-days > span {
-  flex: 1;
+.skin-preset-preview-days {
+  display: grid;
+  grid-template-columns: 1fr 2fr 1fr;
+  gap: 1px;
+  padding-block: 1px;
+  height: 20px;
 }
 
 .skin-preset-name {
-  overflow: hidden;
-  font-size: 0.7rem;
+  overflow-wrap: anywhere;
+  font-size: 0.75rem;
   line-height: 1.2;
   text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .skin-token-list {

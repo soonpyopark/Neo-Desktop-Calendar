@@ -29,15 +29,17 @@ function bindHook(): void {
     'void *',
     'int',
     'uintptr',
-    'intptr'
+    'void *'
   ]) as typeof CallNextHookEx
   UnhookWindowsHookEx = user32.func('UnhookWindowsHookEx', 'bool', ['void *']) as (
     h: unknown
   ) => number
 
   const LowLevelMouseProc = koffi.proto(
-    'intptr __stdcall NeoGlobalLowLevelMouseProc(int nCode, uintptr wParam, intptr lParam)'
+    'intptr __stdcall NeoGlobalLowLevelMouseProc(int nCode, uintptr wParam, void *lParam)'
   )
+  // MSLLHOOKSTRUCT begins with the POINT from the actual mouse message.
+  const NativePoint = koffi.struct('NeoGlobalMousePoint', { x: 'long', y: 'long' })
   const SetWindowsHookExW = user32.func('SetWindowsHookExW', 'void *', [
     'int',
     'void *',
@@ -57,7 +59,8 @@ function bindHook(): void {
           else if (wParam === WM_LBUTTONDBLCLK) button = 'left-dblclick'
           else if (wParam === WM_RBUTTONDOWN) button = 'right'
           if (button && listeners.size > 0) {
-            const pt = screen.getCursorScreenPoint()
+            const physical = koffi.decode(lParam, NativePoint) as ScreenPoint
+            const pt = screen.screenToDipPoint(physical)
             // Let CallNextHookEx / desktop icon handlers run before we synthesize clicks.
             setTimeout(() => {
               for (const listener of listeners) {

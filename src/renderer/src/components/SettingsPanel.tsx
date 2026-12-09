@@ -36,7 +36,6 @@ import type {
   CalendarRecord,
   CalendarStoreSnapshot,
   EventInput,
-  HeaderTitleOptions,
   MemberRecord,
   MemberSaveInput,
   StoreSettings,
@@ -212,12 +211,11 @@ function ViewOptionsPanel({
 }): ReactElement {
   const browserHost = isBrowserNeoCalendarHost()
   const vo = storeSettings.viewOptions
+  const { alert } = useAppDialog()
   const [showWeekNumbers, setShowWeekNumbers] = useState(vo.showWeekNumbers !== false)
   const [weekStartsOnSunday, setWeekStartsOnSunday] = useState(vo.weekStartsOnSunday !== false)
   const [roundedCorners, setRoundedCorners] = useState(Boolean(vo.roundedCorners))
-  const [headerTitle, setHeaderTitle] = useState<HeaderTitleOptions>(() =>
-    normalizeHeaderTitle(vo.headerTitle)
-  )
+  const headerTitle = normalizeHeaderTitle(vo.headerTitle)
   const [colorScheme, setColorScheme] = useState<ColorScheme>(() => getColorScheme(vo))
   const [accentColor, setAccentColor] = useState(() =>
     normalizeAccentColor(vo.accentColor)
@@ -237,7 +235,6 @@ function ViewOptionsPanel({
     setShowWeekNumbers(vo.showWeekNumbers !== false)
     setWeekStartsOnSunday(vo.weekStartsOnSunday !== false)
     setRoundedCorners(Boolean(vo.roundedCorners))
-    setHeaderTitle(normalizeHeaderTitle(vo.headerTitle))
     setColorScheme(getColorScheme(vo))
     setAccentColor(normalizeAccentColor(vo.accentColor))
     setSkin(normalizeSkin(vo.skin))
@@ -262,15 +259,11 @@ function ViewOptionsPanel({
       showWeekNumbers,
       weekStartsOnSunday,
       roundedCorners,
-      headerTitle,
       colorScheme,
       accentColor,
       skin,
       runAtStartup,
       ...patch
-    }
-    if (patch.headerTitle) {
-      next.headerTitle = normalizeHeaderTitle(patch.headerTitle)
     }
     await onPatchStore({ viewOptions: next })
     await onSaveApp({
@@ -278,10 +271,12 @@ function ViewOptionsPanel({
     })
   }
 
-  const persistHeaderTitle = (patch: Partial<HeaderTitleOptions>): void => {
-    const next = normalizeHeaderTitle({ ...headerTitle, ...patch })
-    setHeaderTitle(next)
-    void persistView({ headerTitle: next })
+  const setHeaderTitleVisible = (enabled: boolean): void => {
+    void onPatchStore({
+      viewOptions: { ...vo, headerTitle: { ...headerTitle, enabled } }
+    }).catch(async (error) => {
+      await alert(error instanceof Error ? error.message : '헤더 표시를 저장하지 못했습니다.')
+    })
   }
 
   return (
@@ -331,13 +326,13 @@ function ViewOptionsPanel({
           <input
             type="checkbox"
             checked={headerTitle.enabled}
-            onChange={(e) => persistHeaderTitle({ enabled: e.target.checked })}
+            onChange={(e) => setHeaderTitleVisible(e.target.checked)}
           />
           <span>
-            헤더에 내 캘린더 이름 표시
+            캘린더 제목 표시
             <span className="text-gcal-muted">
               {' '}
-              (로고와 검색 사이 · 클릭으로 이름·이모지·색·크기 편집)
+              (끄면 헤더를 한 줄로 접습니다)
             </span>
           </span>
         </label>
@@ -369,6 +364,15 @@ function ViewOptionsPanel({
         ))}
       </fieldset>
 
+      <SkinSettingsFields
+        skin={skin}
+        colorScheme={colorScheme}
+        onChange={(next) => {
+          setSkin(next)
+          void persistView({ skin: next })
+        }}
+      />
+
       <fieldset className="mt-8 border-0 p-0">
         <legend className="mb-3 text-[22px] font-normal text-gcal-heading">테마 색상</legend>
         <p className="mb-4 text-sm text-gcal-muted">
@@ -385,15 +389,6 @@ function ViewOptionsPanel({
           }}
         />
       </fieldset>
-
-      <SkinSettingsFields
-        skin={skin}
-        colorScheme={colorScheme}
-        onChange={(next) => {
-          setSkin(next)
-          void persistView({ skin: next })
-        }}
-      />
 
       {!browserHost ? (
         <div className="mt-8">

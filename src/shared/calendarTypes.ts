@@ -181,8 +181,6 @@ export type SurfaceViewOptions = {
   skin: CalendarSkin
   eventsHidden: boolean
   completedHidden: boolean
-  /** Hide chrome row 1 (search/settings/login) and the footer hint bar. */
-  headerCollapsed: boolean
 }
 
 export type ViewOptions = SurfaceViewOptions & {
