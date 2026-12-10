@@ -1216,11 +1216,11 @@ async function exerciseCompletedEditor() {
   const title = document.querySelector('.event-editor-title-input')
   const completed = document.querySelector('[aria-label="미완료로 표시"]')
   assert(title?.value === 'Completed editor fixture' && completed?.checked, 'completed event did not load')
-  assert(getComputedStyle(title).color === 'rgb(133, 137, 142)' &&
+  assert(getComputedStyle(title).color === 'rgb(144, 148, 153)' &&
     getComputedStyle(title).textDecorationLine === 'none', 'completed editor title should use the softer light gray')
   f.applyThemeFromStoreSettings({ viewOptions: { colorScheme: 'dark' } })
   const muted = getComputedStyle(title).color
-  assert(muted === 'rgb(150, 156, 163)', 'completed editor title should use the softer dark gray')
+  assert(muted === 'rgb(137, 144, 151)', 'completed editor title should use the softer dark gray')
   completed.click()
   await settle()
   assert(getComputedStyle(title).color !== muted && getComputedStyle(title).textDecorationLine === 'none',
@@ -1359,7 +1359,7 @@ async function exerciseEventTitleWrapping(surface) {
   const singleLineHeight = title().closest('.event-bar').offsetHeight
   assert(getComputedStyle(title()).whiteSpace === 'nowrap', 'opted-out titles should stay on one line')
   const muted = document.documentElement.classList.contains('dark')
-    ? 'rgb(150, 156, 163)' : 'rgb(133, 137, 142)'
+    ? 'rgb(137, 144, 151)' : 'rgb(144, 148, 153)'
   assert(getComputedStyle(more()).color !== muted, 'completion styling should not change more-button text')
   assert(getComputedStyle(title()).color === muted && getComputedStyle(title()).textDecorationLine === 'none',
     'single-line completed title should be muted without a strike')
