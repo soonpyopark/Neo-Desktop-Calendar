@@ -188,6 +188,8 @@ let settingsStore: SettingsStore
 let auth: AuthService
 let agent: AgentConnection
 let desktopMode: DesktopModeController
+/** Pending cold-start restore for the current main window (null once shown). */
+let restoreMainSession: (() => void) | null = null
 let webServer: CalendarWebServer | null = null
 let tray: AppTray | null = null
 const PERIOD_TOOLBAR_ACTION_IDS = new Set<string>([
@@ -625,11 +627,23 @@ function createWindow(options: { recovering?: boolean } = {}): void {
 
   let sessionRestored = false
   const restoreSession = (): void => {
-    if (sessionRestored) return
+    if (sessionRestored || win.isDestroyed()) return
     sessionRestored = true
-    if (options.recovering) desktopMode.showRecoveryWindow(win)
-    else desktopMode.restoreFromSettings()
+    if (restoreMainSession === restoreSession) restoreMainSession = null
+    try {
+      if (options.recovering) desktopMode.showRecoveryWindow(win)
+      else desktopMode.restoreFromSettings()
+    } catch (error) {
+      console.error('[main] session restore failed — showing plain window', error)
+      try {
+        win.show()
+        win.focus()
+      } catch {
+        /* ignore */
+      }
+    }
   }
+  restoreMainSession = restoreSession
 
   win.once('ready-to-show', () => {
     restoreSession()
@@ -637,8 +651,24 @@ function createWindow(options: { recovering?: boolean } = {}): void {
 
   // Packaged / remote installs: if the renderer never paints, still surface a window
   // (or tray) instead of leaving a forever-hidden BrowserWindow.
-  win.webContents.on('did-fail-load', (_e, code, desc, url) => {
+  // Fresh installs can fail the first load while antivirus scans app.asar.
+  let rendererReloads = 0
+  const reloadRenderer = (reason: string): void => {
+    if (win.isDestroyed() || rendererReloads >= 2) return
+    rendererReloads += 1
+    console.warn(`[main] reloading renderer (${reason}), attempt ${rendererReloads}`)
+    setTimeout(() => {
+      if (!win.isDestroyed()) win.webContents.reload()
+    }, 1000)
+  }
+  win.webContents.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
     console.error('[main] did-fail-load', { code, desc, url })
+    // -3 = ERR_ABORTED (navigation replaced), not a real failure.
+    if (isMainFrame && code !== -3) reloadRenderer(`did-fail-load ${code}`)
+  })
+  win.webContents.on('render-process-gone', (_e, details) => {
+    console.error('[main] render-process-gone', details)
+    if (details.reason !== 'clean-exit') reloadRenderer(`render-process-gone ${details.reason}`)
   })
   setTimeout(() => {
     if (win.isDestroyed()) return
@@ -683,6 +713,7 @@ function createWindow(options: { recovering?: boolean } = {}): void {
 
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null
+    if (restoreMainSession === restoreSession) restoreMainSession = null
   })
 }
 
@@ -1567,7 +1598,20 @@ function registerIpc(): void {
 /** Reveal the already-running instance without changing its saved launch mode. */
 function focusExistingInstance(): void {
   try {
-    if (!desktopMode) return
+    if (!desktopMode) {
+      const early = mainWindow
+      if (early && !early.isDestroyed()) {
+        early.show()
+        early.focus()
+      }
+      return
+    }
+    // Relaunch before first paint: finish the cold-start restore instead of doing nothing.
+    if (restoreMainSession) {
+      restoreMainSession()
+      desktopMode.setTrayHidden(false)
+      return
+    }
     desktopMode.setTrayHidden(false)
     if (desktopMode.getLaunchMode() === 'desktop') {
       // Keep desktop mode persisted; temporarily detach from WorkerW for interaction.

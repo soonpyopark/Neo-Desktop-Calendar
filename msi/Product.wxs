@@ -48,6 +48,15 @@
       RebootPrompt="no"
       TerminateProcess="1"
       Timeout="8" />
+    <!-- Desktop icon hit-test helper (resources\desktop-hit-helper) is spawned by the app
+         and can outlive it; a locked copy would be left un-replaced under ReallySuppress. -->
+    <util:CloseApplication
+      Id="CloseDesktopHitHelper"
+      Target="Neo-Desktop-Calendar.exe"
+      CloseMessage="no"
+      RebootPrompt="no"
+      TerminateProcess="1"
+      Timeout="3" />
     <!-- Pre-rename installs still run as "Neo Calendar.exe"; close it so the
          MajorUpgrade can remove the legacy install folder without a reboot. -->
     <util:CloseApplication
