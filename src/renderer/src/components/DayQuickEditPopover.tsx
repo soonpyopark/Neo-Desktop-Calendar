@@ -57,6 +57,7 @@ import {
 export { QUICK_EDIT_YEAR_MIN_BODY } from '../../../shared/quickEditLayout'
 
 const COLOR_PANEL_PAD = 8
+const SWATCH_FLYOUT_FALLBACK = { width: 211, height: 126 }
 /** Inset from shell content edges (principle #4). */
 const VIEWPORT_PAD = 5
 
@@ -69,8 +70,12 @@ function buildFooterFlyoutStyle(
   if (!trigger) return undefined
   const ar = trigger.getBoundingClientRect()
   const footer = trigger.closest('.day-quick-edit-footer')?.getBoundingClientRect()
-  const width = flyout?.offsetWidth || fallback.width
-  const height = flyout?.offsetHeight || fallback.height
+  const width = flyout?.offsetWidth
+    ? flyout.offsetWidth + Math.max(0, flyout.scrollWidth - flyout.clientWidth)
+    : fallback.width
+  const height = flyout?.offsetHeight
+    ? flyout.offsetHeight + Math.max(0, flyout.scrollHeight - flyout.clientHeight)
+    : fallback.height
   const left = ar.left
   let top = (footer?.top ?? ar.top) - height - COLOR_PANEL_PAD
   if (top < VIEWPORT_PAD) top = ar.bottom + COLOR_PANEL_PAD
@@ -79,6 +84,8 @@ function buildFooterFlyoutStyle(
     position: 'fixed',
     left: Math.round(clamped.left),
     top: Math.round(clamped.top),
+    maxWidth: clamped.width,
+    maxHeight: clamped.height,
     zIndex: 80
   }
 }
@@ -717,10 +724,7 @@ export function DayQuickEditPopover({
     }
     const place = (): void => {
       setPaletteStyle(
-        buildFooterFlyoutStyle(colorTriggerRef.current, paletteFlyoutRef.current, {
-          width: 210,
-          height: 100
-        })
+        buildFooterFlyoutStyle(colorTriggerRef.current, paletteFlyoutRef.current, SWATCH_FLYOUT_FALLBACK)
       )
     }
     place()
@@ -735,10 +739,7 @@ export function DayQuickEditPopover({
     }
     const place = (): void => {
       setHighlightStyle(
-        buildFooterFlyoutStyle(highlightTriggerRef.current, highlightFlyoutRef.current, {
-          width: 210,
-          height: 100
-        })
+        buildFooterFlyoutStyle(highlightTriggerRef.current, highlightFlyoutRef.current, SWATCH_FLYOUT_FALLBACK)
       )
     }
     place()

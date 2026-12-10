@@ -766,8 +766,8 @@ export function SearchPanel({
                             />
                             <span
                               className={cn(
-                                'min-w-0 flex-1 truncate text-sm font-medium text-gcal-heading',
-                                completed && 'opacity-70'
+                                'min-w-0 flex-1 truncate text-sm font-medium',
+                                completed ? 'text-gcal-completed' : 'text-gcal-heading'
                               )}
                             >
                               {event.title || '(제목 없음)'}

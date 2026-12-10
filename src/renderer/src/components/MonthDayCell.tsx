@@ -1,4 +1,11 @@
-import { type CSSProperties, type MouseEvent, type ReactElement } from 'react'
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactElement
+} from 'react'
 import { DayNumber } from './DayNumber'
 import { EventAccentGlyph } from './EventAccentGlyph'
 import { EventAttachIcon } from './EventAttachIcon'
@@ -40,6 +47,7 @@ export type MonthDayCellProps = {
   /** 형광펜 stroke behind the date number. */
   dayHighlight?: string | null
   eventCapacity: { maxAll: number; maxWithMore: number }
+  wrapEventTitles: boolean
   eventsHidden?: boolean
   completedHidden?: boolean
   canEdit?: boolean
@@ -67,6 +75,7 @@ export function MonthDayCell({
   dayColor = null,
   dayHighlight = null,
   eventCapacity,
+  wrapEventTitles,
   eventsHidden = false,
   completedHidden = false,
   canEdit = true,
@@ -88,8 +97,48 @@ export function MonthDayCell({
   const uiSegments = completedHidden
     ? segments.filter((segment) => !segment.event?.completed)
     : segments
-  const { visibleCount, hiddenEventCount } = resolveDayVisibleEventLimit(uiSegments, eventCapacity)
-  const visibleSegments = eventsHidden ? [] : uiSegments.slice(0, visibleCount)
+  const wrapTitles = wrapEventTitles && !eventsHidden && uiSegments.length > 0
+  // Wrapping can't fit more bars than the single-line layout. Limit how many we measure.
+  const candidateCount = wrapTitles ? Math.min(uiSegments.length, eventCapacity.maxAll) : 0
+  const eventListRef = useRef<HTMLDivElement>(null)
+  const wrappedStackRef = useRef<HTMLDivElement>(null)
+  const [wrappedVisibleCount, setWrappedVisibleCount] = useState(0)
+
+  useLayoutEffect(() => {
+    const list = eventListRef.current
+    const stack = wrappedStackRef.current
+    if (!wrapTitles || !list || !stack) return
+
+    const measure = (): void => {
+      const bottom = list.getBoundingClientRect().bottom
+      const bars = Array.from(stack.children)
+      const last = bars.at(-1)
+      if (bars.length === uiSegments.length && last && last.getBoundingClientRect().bottom <= bottom) {
+        setWrappedVisibleCount(bars.length)
+        return
+      }
+
+      // The stack's bottom padding is the space reserved for the existing more button.
+      const limit = bottom - (Number.parseFloat(getComputedStyle(stack).paddingBottom) || 0)
+      const firstOverflow = bars.findIndex((bar) => bar.getBoundingClientRect().bottom > limit)
+      setWrappedVisibleCount(firstOverflow < 0 ? bars.length : firstOverflow)
+    }
+
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(list)
+    observer.observe(stack)
+    for (const bar of stack.children) observer.observe(bar)
+    return () => observer.disconnect()
+  }, [wrapTitles, candidateCount, segments, uiSegments.length, completedHidden])
+
+  const visibleCount = wrapTitles
+    ? Math.min(wrappedVisibleCount, candidateCount)
+    : resolveDayVisibleEventLimit(uiSegments, eventCapacity).visibleCount
+  const hiddenEventCount = uiSegments.length - visibleCount
+  const renderedSegments = eventsHidden
+    ? []
+    : uiSegments.slice(0, wrapTitles ? candidateCount : visibleCount)
   // Hide day tint with events — but never tween through a fully clear cell (desktop flash).
   const displayDayColor = eventsHidden ? null : (dayColor ?? null)
   const displayDayHighlight = eventsHidden ? null : (dayHighlight ?? null)
@@ -110,7 +159,7 @@ export function MonthDayCell({
     onDayQuickEdit(cell.date, rect)
   }
 
-  const handleQuickEditDoubleClick = (event: MouseEvent<HTMLElement>): void => {
+  const handleQuickEditFromControl = (event: MouseEvent<HTMLElement>): void => {
     event.preventDefault()
     event.stopPropagation()
     if (!gateEdit()) return
@@ -127,6 +176,81 @@ export function MonthDayCell({
     }
     openQuickEditFromCell(event.currentTarget)
   }
+
+  const bars = renderedSegments.map(({ event, segment, label, continuation, lane }, index) => {
+    const cal = calendarsById.get(event.calendarId)
+    const color = cal?.color ?? '#f6bf26'
+    const theme = getCalendarTheme(color)
+    const accent = event.completed ? '#9aa0a6' : (theme.accent ?? theme.base)
+    const hasLinkOrAttach =
+      getEventLinks(event).length > 0 ||
+      (Array.isArray(event.attachments) && event.attachments.length > 0)
+    const seriesId = getSeriesId(event) || event.id
+    const overflow = wrapTitles && index >= visibleCount
+    const time = label?.time ? <span className="event-time">{label.time}</span> : null
+    const dayIndex = label?.dayIndex != null
+      ? <span className="event-day-index">({label.dayIndex})</span>
+      : null
+    const tagIcons = <EventTagIcons event={event} tags={tags} />
+
+    return (
+      <div
+        key={`${event.id}-${dayKey}-${themeEpoch}`}
+        data-event-id={seriesId}
+        data-day-key={dayKey}
+        className={cn(
+          'event-bar',
+          'interaction-ui',
+          segment === 'single' && 'event-bar--single',
+          segment === 'start' && 'event-bar--start',
+          segment === 'middle' && 'event-bar--middle',
+          segment === 'end' && 'event-bar--end',
+          continuation && 'event-bar--continuation',
+          event.completed && 'is-completed',
+          overflow && 'event-bar--overflow'
+        )}
+        style={
+          {
+            '--event-lane': Number.isFinite(lane) ? lane : 0,
+            '--event-accent': accent,
+            backgroundColor: event.completed ? 'transparent' : theme.bg,
+            color: event.completed ? undefined : theme.text
+          } as CSSProperties
+        }
+        inert={overflow || undefined}
+        onDoubleClick={desktopEmbedded ? undefined : handleQuickEditFromControl}
+      >
+        <EventAccentGlyph shapeId={event.markerShape} color={accent} variant="bar" />
+        {wrapTitles && label ? (
+          <span className="event-title">
+            <span className="event-title-text">
+              {tagIcons}
+              {time || dayIndex ? (
+                <>
+                  <span className="event-title-prefix">{time}{time && dayIndex ? ' ' : null}{dayIndex}</span>
+                  {' '}
+                </>
+              ) : null}
+              <span className="event-title-name">{label.title}</span>
+            </span>
+          </span>
+        ) : (
+          <>
+            {time}
+            {dayIndex}
+            {tagIcons}
+            {label ? <span className="event-title">{label.title}</span> : null}
+          </>
+        )}
+        {hasLinkOrAttach ? (
+          <span className="event-bar-trailing">
+            <EventLinkIcon event={event} />
+            <EventAttachIcon event={event} />
+          </span>
+        ) : null}
+      </div>
+    )
+  })
 
   return (
     <div
@@ -163,67 +287,16 @@ export function MonthDayCell({
         highlight={displayDayHighlight}
       />
 
-      <div className={cn('day-events', eventsHidden && 'is-hidden')}>
-        {visibleSegments.map(({ event, segment, label, continuation, lane }) => {
-          const cal = calendarsById.get(event.calendarId)
-          const color = cal?.color ?? '#f6bf26'
-          const theme = getCalendarTheme(color)
-          const accent = event.completed ? '#9aa0a6' : (theme.accent ?? theme.base)
-          const hasLinkOrAttach =
-            getEventLinks(event).length > 0 ||
-            (Array.isArray(event.attachments) && event.attachments.length > 0)
-          const seriesId = getSeriesId(event) || event.id
-
-          return (
-            <div
-              key={`${event.id}-${dayKey}-${themeEpoch}`}
-              data-event-id={seriesId}
-              data-day-key={dayKey}
-              className={cn(
-                'event-bar',
-                'interaction-ui',
-                segment === 'single' && 'event-bar--single',
-                segment === 'start' && 'event-bar--start',
-                segment === 'middle' && 'event-bar--middle',
-                segment === 'end' && 'event-bar--end',
-                continuation && 'event-bar--continuation',
-                event.completed && 'is-completed'
-              )}
-              style={
-                {
-                  '--event-lane': Number.isFinite(lane) ? lane : 0,
-                  '--event-accent': accent,
-                  backgroundColor: event.completed ? 'transparent' : theme.bg,
-                  color: event.completed ? '#80868b' : theme.text
-                } as CSSProperties
-              }
-              onDoubleClick={desktopEmbedded ? undefined : handleQuickEditDoubleClick}
-            >
-              <EventAccentGlyph shapeId={event.markerShape} color={accent} variant="bar" />
-              {label?.time ? <span className="event-time">{label.time}</span> : null}
-              {label?.dayIndex != null ? (
-                <span className="event-day-index">({label.dayIndex})</span>
-              ) : null}
-              <EventTagIcons event={event} tags={tags} />
-              {label ? (
-                <span className={cn('event-title', event.completed && 'line-through opacity-70')}>
-                  {label.title}
-                </span>
-              ) : null}
-              {hasLinkOrAttach ? (
-                <span className="event-bar-trailing">
-                  <EventLinkIcon event={event} />
-                  <EventAttachIcon event={event} />
-                </span>
-              ) : null}
-            </div>
-          )
-        })}
+      <div ref={eventListRef} className={cn('day-events', eventsHidden && 'is-hidden')}>
+        {wrapTitles ? (
+          <div ref={wrappedStackRef} className="day-event-stack">{bars}</div>
+        ) : bars}
         {!eventsHidden && hiddenEventCount > 0 ? (
           <EventMoreButton
             count={hiddenEventCount}
-            lane={visibleSegments.length}
-            onDoubleClick={desktopEmbedded ? undefined : handleQuickEditDoubleClick}
+            lane={visibleCount}
+            onClick={wrapTitles && !desktopEmbedded ? handleQuickEditFromControl : undefined}
+            onDoubleClick={!wrapTitles && !desktopEmbedded ? handleQuickEditFromControl : undefined}
           />
         ) : null}
       </div>

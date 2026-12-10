@@ -1,6 +1,7 @@
 /**
  * Exercise the real month grid and portrait preview with an isolated IPC recorder.
  * With the local Vite server running: npx --no-install electron scripts/verify-day-cell-renderer.mjs
+ * Add --wrap-only to run only the event title wrapping checks.
  */
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -15,7 +16,7 @@ app.on('quit', () => {
   try { rmSync(profile, { recursive: true, force: true }) } catch { /* Chromium may hold a lock */ }
 })
 
-async function mountFixture() {
+async function mountFixture(surface = 'native') {
   const entry = await (await fetch(document.querySelector('script[src*=panelMain]').src)).text()
   const locate = (name) => entry.match(new RegExp(`from "([^"]*/deps/${name}\\.js\\?[^"]+)"`))[1]
   const React = (await import(locate('react'))).default
@@ -24,6 +25,7 @@ async function mountFixture() {
   const { CalendarGrid } = await import('/src/components/CalendarGrid.tsx')
   const { DayListPreviewPanel } = await import('/src/components/DayListPreviewPanel.tsx')
   const { DayQuickEditPopover } = await import('/src/components/DayQuickEditPopover.tsx')
+  const { EventEditor } = await import('/src/components/EventEditor.tsx')
   const { AppDialogProvider } = await import('/src/components/AppDialogProvider.tsx')
   const { AttachmentViewerProvider } = await import('/src/components/AttachmentViewerProvider.tsx')
   const { applyThemeFromStoreSettings } = await import('/src/lib/colorScheme.ts')
@@ -48,37 +50,54 @@ async function mountFixture() {
   fixture.viewOptions = viewOptions
   fixture.skinPresetsFor = skinPresetsFor
   fixture.createEmptySnapshot = createEmptySnapshot
+  fixture.defaultEventTextOptions = DEFAULT_EVENT_TEXT_OPTIONS
+  fixture.settingsPatches = []
   fixture.logoutCalls = 0
   const storeListeners = new Set()
+  const notifyStore = () => { for (const listener of storeListeners) listener() }
   fixture.readViewOptions = (surface) =>
     viewOptions.projectViewOptionsForClient(store.settings, surface).viewOptions
   fixture.setViewOptions = (patch, surface = 'native') => {
     store.settings = viewOptions.applyViewOptionsPatch(store.settings, patch, surface)
-    for (const listener of storeListeners) listener()
+    notifyStore()
   }
+  fixture.setEvents = (events) => {
+    store.calendars = [{ id: 'fixture', visible: true, name: 'Fixture', color: '#039be5' }]
+    store.events = events
+    notifyStore()
+  }
+  fixture.setDateColors = (dayKey, stripe, highlight) => {
+    store.settings.dayColors = { [dayKey]: stripe }
+    store.settings.dayHighlights = { [dayKey]: highlight }
+    notifyStore()
+  }
+  fixture.datePaletteChanges = []
   const snapshot = () => ({
     ...store,
-    settings: viewOptions.projectViewOptionsForClient(store.settings, 'native')
+    settings: viewOptions.projectViewOptionsForClient(store.settings, surface)
   })
   const noop = () => {}
   window.neoCalendar = {
-    supportsDesktopEmbed: true,
-    resetWindowSize: async () => {
-      fixture.sizeResets = (fixture.sizeResets ?? 0) + 1
-      fixture.setViewOptions(DEFAULT_EVENT_TEXT_OPTIONS)
-    },
+    supportsDesktopEmbed: surface === 'native',
+    ...(surface === 'native' ? {
+      resetWindowSize: async () => {
+        fixture.sizeResets = (fixture.sizeResets ?? 0) + 1
+        fixture.setViewOptions(DEFAULT_EVENT_TEXT_OPTIONS)
+      }
+    } : {}),
     getCalendarStore: async () => snapshot(),
     getDataRoot: async () => 'fixture',
     patchStoreSettings: async ({ viewOptions: options, ...patch }) => {
+      fixture.settingsPatches.push(options ? { ...patch, viewOptions: options } : patch)
       store.settings = { ...store.settings, ...patch }
-      if (options) fixture.setViewOptions(options)
+      if (options) fixture.setViewOptions(options, surface)
       return snapshot()
     },
     logout: () => {
       fixture.logoutCalls += 1
       return new Promise((resolve) => { fixture.finishLogout = resolve })
     },
-    listCalendarEvents: async () => [],
+    listCalendarEvents: async () => store.events,
     onStoreChanged: (callback) => {
       storeListeners.add(callback)
       return () => storeListeners.delete(callback)
@@ -113,10 +132,13 @@ async function mountFixture() {
     node.style.width = width ? `${width}px` : ''
     window.dispatchEvent(new Event('resize'))
   }
-  fixture.render = (mode, embedded) => root.render(
+  fixture.render = (mode, embedded, signedIn = true) => root.render(
     React.createElement(AppDialogProvider, null, React.createElement(AttachmentViewerProvider, null,
       React.createElement(CalendarGrid, {
-        mode, embedded, user: { loginId: 'fixture', displayName: 'Fixture', role: 'super_admin' },
+        mode, embedded,
+        user: signedIn
+          ? { loginId: 'fixture', displayName: 'Fixture', role: surface === 'native' ? 'super_admin' : 'member' }
+          : null,
         settings: null, onUserChange: noop, onModeChange: noop, onSettingsSaved: noop
       })
     ))
@@ -130,6 +152,10 @@ async function mountFixture() {
       description: 'First line.\nSearchDetailNeedle',
       attachments: [{ id: 'file', name: 'notes.txt', storedName: 'file.txt', mime: 'text/plain' }],
       links: [{ id: 'link', url: 'https://example.com', title: 'Preview link' }]
+    }, {
+      id: 'completed-fixture', calendarId: 'fixture', title: 'Completed preview fixture',
+      completed: true, allDay: true, startDate: '2026-09-16', endDate: '2026-09-16',
+      description: '~~Manual strike~~'
     }, ...['2026-09-12', '2026-09-13'].map((day) => ({
       id: day, calendarId: 'fixture', title: 'Weekend fixture',
       allDay: true, startDate: day, endDate: day
@@ -157,8 +183,24 @@ async function mountFixture() {
       AttachmentViewerProvider, null, React.createElement(DayQuickEditPopover, {
         key: surface, surface, dateKey: '2026-09-15', date: new Date(2026, 8, 15),
         anchorRect: null, events: [], tags: [], calendars: store.calendars,
-        onCreate: noop, onToggleCompleted: noop, onDayColorChange: noop,
+        onCreate: noop, onToggleCompleted: noop,
+        onDayColorChange: (color) => fixture.datePaletteChanges.push(['stripe', color]),
+        onDayHighlightChange: (color) => fixture.datePaletteChanges.push(['highlight', color]),
         onClose: () => { fixture.closedQuickEdit = true }
+      })
+    )))
+  }
+  fixture.renderCompletedEditor = () => {
+    document.documentElement.classList.remove('neo-panel-window', 'neo-quick-edit-window')
+    node.style.cssText = 'position:fixed;inset:0;z-index:1'
+    root.render(React.createElement(AppDialogProvider, null, React.createElement(
+      AttachmentViewerProvider, null, React.createElement(EventEditor, {
+        open: true, calendars: [],
+        event: {
+          id: 'completed-fixture', calendarId: 'fixture', title: 'Completed editor fixture',
+          completed: true, allDay: true, startDate: '2026-09-15', endDate: '2026-09-15'
+        },
+        onClose: noop, onSave: noop
       })
     )))
   }
@@ -632,7 +674,8 @@ async function exercisePreview() {
     'preview navigation button styles differ from the main calendar')
   assert(JSON.stringify(styles([title], titleProps)) === JSON.stringify(mainTitle),
     'preview month title style differs from the main calendar')
-  const shell = nav.closest('.day-list-preview-shell').getBoundingClientRect()
+  const panel = nav.closest('.day-list-preview-shell')
+  const shell = panel.getBoundingClientRect()
   for (const control of [...previewControls, title]) {
     const rect = control.getBoundingClientRect()
     assert(rect.left >= shell.left && rect.right <= shell.right, 'preview navigation clipped at 320px')
@@ -702,7 +745,38 @@ async function exercisePreview() {
   assert(editTarget.width >= 26 && editTarget.height >= 26, 'pencil sizing reduced the edit target')
   edit.click()
   assert(window.boundaryFixture.editedEventId === 'fixture', 'edit icon did not open the editor')
-  return 'Verified preview navigation, right-aligned date add buttons, the Today badge, and event action order.'
+
+  const fontSize = (selector) => parseFloat(getComputedStyle(date.querySelector(selector)).fontSize)
+  const contentFontSize = () => fontSize('.day-list-preview-content')
+  const options = () => panel.querySelector('.day-list-preview-menu-options')
+  const percentage = () => options().querySelector('output').textContent
+  panel.querySelector('.day-list-preview-menu-tabs button').click()
+  await settle()
+  const base = 11 * 0.9 * 96 / 72
+  assert(percentage() === '100%' && Math.abs(contentFontSize() - base) < 0.01 &&
+    Math.abs(fontSize('.day-list-preview-detail-line') - base) < 0.01 &&
+    Math.abs(fontSize('.day-list-preview-date') - base * 0.82) < 0.01,
+  'preview default should be 90% of the former 11pt base, labeled 100%')
+  options().querySelector('[aria-label="글자 작게"]').click()
+  await settle()
+  assert(percentage() === '90%' && Math.abs(contentFontSize() - base * 0.9) < 0.01,
+    'preview font controls should scale from the new baseline')
+  options().querySelector('[aria-label="글자 크게"]').click()
+  await settle()
+  assert(percentage() === '100%' && Math.abs(contentFontSize() - base) < 0.01,
+    'returning to 100% should restore the new baseline')
+  panel.querySelector('.day-list-preview-menu-tabs button').click()
+  await settle()
+  const completed = panel.querySelector('[data-day-key="2026-09-16"]')
+  const completedLine = completed.querySelector('.day-list-preview-line')
+  const completedTitle = getComputedStyle(completedLine)
+  assert(completedTitle.color === getComputedStyle(date.querySelector('.day-list-preview-line')).color &&
+    completedTitle.textDecorationLine === 'none' && completedLine.textContent.trim().startsWith('(완료)') &&
+    completedLine.querySelector('.day-list-preview-completed'),
+  'portrait view should distinguish completion with its prefix without dimming the title')
+  assert(getComputedStyle(completed.querySelector('.day-list-preview-details .line-through'))
+    .textDecorationLine === 'line-through', 'explicit description markdown should retain its strike')
+  return 'Verified preview navigation, event actions, text-size controls, and undimmed completion styling.'
 }
 
 async function exercisePreviewSkin() {
@@ -730,6 +804,9 @@ async function exercisePreviewSkin() {
       `${scheme} content cells should keep their neutral background`)
     assert(color('.day-list-preview-details') === expectedDetail,
       `${scheme} expanded details should keep a distinct neutral background`)
+    assert(color('[data-day-key="2026-09-16"] .day-list-preview-line', 'color') ===
+      color('[data-day-key="2026-09-15"] .day-list-preview-line', 'color'),
+    `${scheme} portrait titles should use the same color regardless of completion`)
   }
   const skin = {
     light: {
@@ -764,6 +841,8 @@ async function exercisePreviewSkin() {
   fixture.renderPreview('inline')
   await new Promise((resolve) => setTimeout(resolve, 60))
   assert(JSON.stringify(palette()) === JSON.stringify(dark), 'inline and floating skins differ')
+  assert(Math.abs(parseFloat(color('.day-list-preview-content', 'fontSize')) - 13.2) < 0.01,
+    'inline preview should use the same 100% text size as the floating preview')
   checkContent('dark')
   apply('light')
   checkContent('light')
@@ -803,14 +882,290 @@ async function exerciseQuickEditEmoji() {
   return 'Verified outside-click dismissal preserves the inline and floating quick-edit draft.'
 }
 
+async function exerciseBrowserTextReset() {
+  const f = window.boundaryFixture
+  const assert = (condition, message) => { if (!condition) throw Error(message) }
+  const waitFor = async (condition, message) => {
+    for (let i = 0; i < 80; i += 1) {
+      if (condition()) return
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    throw Error(message)
+  }
+  const reset = () => document.querySelector('[data-toolbar-action="reset-window-size"]')
+  const eventText = () => {
+    const style = getComputedStyle(document.querySelector('.month-view'))
+    return ['density', 'letter-spacing', 'letter-width']
+      .map((key) => style.getPropertyValue(`--event-${key}`).trim()).join()
+  }
+  const viewport = () => [window.innerWidth, window.innerHeight, window.outerWidth, window.outerHeight].join()
+  const asJson = (value) => JSON.stringify(value)
+  assert(!navigator.userAgent.includes('Electron') && !window.neoCalendar.resetWindowSize,
+    'test must run as a browser host without the native reset API')
+
+  f.setViewOptions({ eventDensity: 0.9, eventLetterSpacing: -0.02, eventLetterWidth: 0.8 }, 'native')
+  f.setViewOptions({
+    eventDensity: 1.2, eventLetterSpacing: 0.04, eventLetterWidth: 1.08, weekStartsOnSunday: false
+  }, 'browser')
+  await waitFor(() => eventText() === '1.2,0.04em,1.08', 'browser did not render custom event text')
+
+  f.render('window', false, false)
+  await waitFor(() => reset()?.disabled, 'browser guest should see a disabled reset')
+  reset().click()
+  assert(f.settingsPatches.length === 0, 'browser guest reset should not patch settings')
+  f.render('window', false)
+  await waitFor(() => reset() && !reset().disabled, 'browser member should see an enabled reset')
+  assert(reset().getAttribute('aria-label') === '글자 모양 초기화' && reset().title.includes('자간·장평'),
+    'browser reset should describe the text-only action')
+
+  const before = viewport()
+  const nativeBefore = asJson(f.readViewOptions('native'))
+  const defaults = f.defaultEventTextOptions
+  const browserExpected = { ...f.readViewOptions('browser'), ...defaults }
+  reset().click()
+  await waitFor(() => f.settingsPatches.length === 1 && !reset().disabled,
+    'browser text reset did not finish saving')
+  assert(asJson(f.settingsPatches[0]) === asJson({ viewOptions: defaults }),
+    'browser reset should patch only the three event text preferences')
+  await waitFor(() => eventText() === [defaults.eventDensity, `${defaults.eventLetterSpacing}em`,
+    defaults.eventLetterWidth].join(), 'browser reset did not restore default event text')
+  assert(asJson(f.readViewOptions('browser')) === asJson(browserExpected),
+    'browser reset changed unrelated browser preferences')
+  assert(asJson(f.readViewOptions('native')) === nativeBefore && viewport() === before,
+    'browser reset changed native preferences or the viewport')
+  return 'Verified browser-only text reset, guest gating, and unchanged native preferences and viewport.'
+}
+
+async function exerciseCompletedEditor() {
+  const f = window.boundaryFixture
+  const assert = (condition, message) => { if (!condition) throw Error(message) }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 100))
+  f.renderCompletedEditor()
+  await settle()
+  const title = document.querySelector('.event-editor-title-input')
+  const completed = document.querySelector('[aria-label="미완료로 표시"]')
+  assert(title?.value === 'Completed editor fixture' && completed?.checked, 'completed event did not load')
+  assert(getComputedStyle(title).color === 'rgb(133, 137, 142)' &&
+    getComputedStyle(title).textDecorationLine === 'none', 'completed editor title should use the softer light gray')
+  f.applyThemeFromStoreSettings({ viewOptions: { colorScheme: 'dark' } })
+  const muted = getComputedStyle(title).color
+  assert(muted === 'rgb(150, 156, 163)', 'completed editor title should use the softer dark gray')
+  completed.click()
+  await settle()
+  assert(getComputedStyle(title).color !== muted && getComputedStyle(title).textDecorationLine === 'none',
+    'unchecking completion should only restore normal title color')
+  f.applyThemeFromStoreSettings({ viewOptions: { colorScheme: 'light' } })
+  return 'Verified completion in the editor changes title color without a strike.'
+}
+
+async function exerciseBrightDatePalettes() {
+  const f = window.boundaryFixture
+  const assert = (condition, message) => { if (!condition) throw Error(message) }
+  const waitFor = async (condition, message) => {
+    for (let i = 0; i < 80; i += 1) {
+      if (condition()) return
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    assert(false, message)
+  }
+  const rainbow = ['#ff8b8b', '#ffb36b', '#ffdc3c', '#a8ea67', '#66d4ff', '#a6a4ff', '#e3a0ff']
+  for (const surface of ['inline', 'floating']) {
+    const previousEditor = document.querySelector('.day-quick-edit')
+    f.renderQuickEdit(surface)
+    await waitFor(() => {
+      const current = document.querySelector('.day-quick-edit')
+      return current && current !== previousEditor
+    }, `${surface} quick edit did not mount`)
+    for (const [kind, buttonLabel, paletteLabel, color] of [
+      ['stripe', '날짜 칸 상단 색상', '날짜 칸 상단 색상', '#66d4ff'],
+      ['highlight', '날짜 강조', '날짜 강조 색상', '#ffdc3c']
+    ]) {
+      const trigger = () => document.querySelector(`.day-quick-edit-footer button[aria-label="${buttonLabel}"]`)
+      const palette = () => document.querySelector(`[role="listbox"][aria-label="${paletteLabel}"]`)
+      await waitFor(trigger, `${surface} ${kind} trigger missing`)
+      trigger().click()
+      await waitFor(() => palette() && getComputedStyle(palette()).visibility === 'visible',
+        `${surface} ${kind} palette did not open`)
+      const rows = new Map()
+      for (const cell of palette().children) {
+        rows.set(cell.offsetTop, [...(rows.get(cell.offsetTop) ?? []), cell])
+      }
+      const [topRow] = rows.values()
+      assert([...rows.values()].map((row) => row.length).join() === '7,7,7,7',
+        `${surface} ${kind} palette should have four rows of seven`)
+      assert(topRow.map((option) => option.title).join() === rainbow.join(),
+        `${surface} ${kind} palette should start with the shared rainbow row`)
+      const rect = palette().parentElement.getBoundingClientRect()
+      assert(rect.left >= 5 && rect.top >= 5 && rect.right <= innerWidth - 4 &&
+        rect.bottom <= innerHeight - 4, `${surface} ${kind} flyout exceeds the window content`)
+      assert(palette().querySelector('[aria-label="기타 색상 선택"]'), 'custom color should still be available')
+      palette().querySelector(`[title="${color}"]`).click()
+      await waitFor(() => !palette(), `${kind} palette did not close on selection`)
+      assert(f.datePaletteChanges.at(-1)?.join() === `${kind},${color}`, `${kind} selected the wrong color`)
+      trigger().click()
+      const selected = () => palette()?.querySelector(`[title="${color}"][aria-selected="true"]`)
+      await waitFor(selected, `${kind} did not retain the selected bright color`)
+      selected().click()
+      await waitFor(() => !palette(), `${kind} palette did not close on clear`)
+      assert(f.datePaletteChanges.at(-1)?.[0] === kind && f.datePaletteChanges.at(-1)[1] === null,
+        `${kind} bright color should be removable by clicking again`)
+    }
+  }
+
+  f.setDateColors('2026-09-14', '#66d4ff', '#ffdc3c')
+  document.documentElement.classList.remove('neo-quick-edit-window')
+  f.render('window', false)
+  const cell = () => document.querySelector('.day-cell[data-date-key="2026-09-14"]')
+  await waitFor(() => cell()?.querySelector('.has-bright-highlight'), 'calendar did not display the new highlight')
+  f.applyThemeFromStoreSettings({ viewOptions: { colorScheme: 'dark' } })
+  assert(getComputedStyle(cell().querySelector('.solar')).color === 'rgb(32, 33, 36)',
+    'bright date highlight should have readable dark text in dark mode')
+  assert(getComputedStyle(cell(), '::before').backgroundColor === 'rgb(102, 212, 255)',
+    'calendar should use the selected bright stripe color')
+  f.applyThemeFromStoreSettings({ viewOptions: { colorScheme: 'light' } })
+  return 'Verified bright date palette rows, selection and clear, flyout bounds, and date-number contrast.'
+}
+
+async function exerciseEventTitleWrapping(surface) {
+  const f = window.boundaryFixture
+  const assert = (condition, message) => { if (!condition) throw Error(`${surface}: ${message}`) }
+  const waitFor = async (condition, message) => {
+    for (let i = 0; i < 80; i += 1) {
+      if (condition()) return
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    assert(false, message)
+  }
+  const date = '2026-09-15'
+  const longTitle = '긴 일정 제목 줄바꿈 확인 VeryLongUnbrokenEventTitle1234567890 마무리'
+  const events = Array.from({ length: 8 }, (_, index) => ({
+    id: `wrap-${index}`, calendarId: 'fixture', title: index === 0 ? longTitle : `짧은 일정 ${index}`,
+    completed: index === 0, allDay: index !== 0,
+    startDate: date, endDate: index === 0 ? '2026-09-16' : date, sortOrder: index,
+    ...(index === 0 ? { startTime: '19:00', endTime: '20:00' } : {})
+  }))
+  const action = (name) => document.querySelector(`[data-toolbar-action="${name}"]`)
+  const day = () => document.querySelector(`.day-cell[data-date-key="${date}"]`)
+  const title = () => day()?.querySelector('[data-event-id="wrap-0"] .event-title')
+  const wrappedText = () => title()?.querySelector('.event-title-text')
+  const more = () => day()?.querySelector('.event-more')
+  const displayedBars = () => [...day().querySelectorAll('.event-bar:not([inert])')]
+  const setWrap = async (enabled) => {
+    action('settings').click()
+    const option = () => [...document.querySelectorAll('.settings-panel-shell label')]
+      .find((label) => label.textContent.includes('일정 제목 줄바꿈'))?.querySelector('input')
+    await waitFor(option, 'wrapping checkbox was missing from settings')
+    assert(option().checked === !enabled, 'checkbox did not reflect the saved preference')
+    const patchCount = f.settingsPatches.length
+    option().click()
+    await waitFor(() => f.readViewOptions(surface).wrapEventTitles === enabled,
+      'wrapping checkbox did not save its preference')
+    assert(f.settingsPatches.slice(patchCount).some((patch) =>
+      JSON.stringify(patch) === JSON.stringify({ viewOptions: { wrapEventTitles: enabled } })),
+    'wrapping checkbox should patch only its own preference')
+    document.querySelector('.settings-panel-shell [aria-label="설정 닫기"]').click()
+    await waitFor(() => !document.querySelector('.settings-panel-shell'), 'settings did not close')
+  }
+
+  const otherSurface = surface === 'browser' ? 'native' : 'browser'
+  const legacy = f.createEmptySnapshot().settings
+  delete legacy.viewOptions.wrapEventTitles
+  legacy.viewOptionsBySurface = { native: {}, browser: {} }
+  const project = (settings, client) =>
+    f.viewOptions.projectViewOptionsForClient(settings, client).viewOptions.wrapEventTitles
+  assert(f.readViewOptions(surface).wrapEventTitles === true && project(legacy, surface) === true,
+    'new and upgraded settings must default to wrapping')
+  const saved = f.viewOptions.applyViewOptionsPatch(legacy, { wrapEventTitles: false }, surface)
+  const reloaded = JSON.parse(JSON.stringify(saved))
+  assert(project(reloaded, surface) === false && project(reloaded, otherSurface) === true,
+    'a saved opt-out must survive reload without changing the other surface')
+  f.render(surface === 'browser' ? 'window' : 'desktop', false)
+  f.resizeCalendar(840)
+  f.setEvents(events)
+  await waitFor(wrappedText, 'default event titles did not wrap')
+  await setWrap(false)
+  await waitFor(() => title() && !wrappedText(), 'turning wrapping off did not restore plain titles')
+  const singleLineHeight = title().closest('.event-bar').offsetHeight
+  assert(getComputedStyle(title()).whiteSpace === 'nowrap', 'opted-out titles should stay on one line')
+  const muted = document.documentElement.classList.contains('dark')
+    ? 'rgb(150, 156, 163)' : 'rgb(133, 137, 142)'
+  assert(getComputedStyle(more()).color !== muted, 'completion styling should not change more-button text')
+  assert(getComputedStyle(title()).color === muted && getComputedStyle(title()).textDecorationLine === 'none',
+    'single-line completed title should be muted without a strike')
+  await setWrap(true)
+  await waitFor(() => wrappedText() && !wrappedText().closest('.event-bar').inert && more(),
+    'wrapped month view did not render text and account for overflow')
+  const titleRects = () => {
+    const range = document.createRange()
+    range.selectNodeContents(wrappedText().querySelector('.event-title-name'))
+    return [...range.getClientRects()]
+  }
+  const lines = () => new Set(titleRects().map((rect) => rect.y)).size
+  const completedTitle = getComputedStyle(wrappedText().querySelector('.event-title-name'))
+  assert(completedTitle.color === muted && completedTitle.textDecorationLine === 'none',
+    'wrapped completed title should be muted without a strike')
+  assert(wrappedText().textContent === `19:00 (1/2) ${longTitle}` && lines() > 1 &&
+    wrappedText().closest('.event-bar').offsetHeight > singleLineHeight,
+  'time, day count and title should form one continuous label across full lines')
+  const prefix = wrappedText().querySelector('.event-title-prefix').getBoundingClientRect()
+  const [first, ...remainder] = titleRects()
+  assert(first.left > prefix.right && Math.abs(first.top - prefix.top) < 1 &&
+    remainder.some((rect) => Math.abs(rect.left - prefix.left) < 1),
+  'the title should start next to the time and wrap back to the same left edge')
+  const continuation = document.querySelector('.day-cell[data-date-key="2026-09-16"] [data-event-id="wrap-0"]')
+  assert(continuation?.querySelector('.event-title-prefix').textContent === '(2/2)' &&
+    !continuation.querySelector('.event-time'), 'continuation days should show only their day count')
+  assert(more().getAttribute('aria-label') === `${events.length - displayedBars().length}개 더보기`,
+    'more count should include every event that does not fully fit')
+  assert(displayedBars().every((bar) => bar.getBoundingClientRect().bottom <= more().getBoundingClientRect().top + 0.1),
+    'wrapped event bars should not overlap the more control')
+  assert(f.readViewOptions(otherSurface).wrapEventTitles === true, 'the other surface lost its default')
+
+  const narrow = { lines: lines(), width: wrappedText().offsetWidth }
+  f.resizeCalendar(1660)
+  await waitFor(() => wrappedText() && wrappedText().offsetWidth > narrow.width && lines() < narrow.lines,
+    `title should reflow as the calendar gets wider (started at ${narrow.width}px, ${narrow.lines} lines)`)
+  action('view-week').click()
+  await waitFor(() => document.querySelector('.week-view') && wrappedText() && !more() &&
+    displayedBars().length === events.length, 'week view should wrap and show all events when there is space')
+  assert(lines() > 1, 'week view should also use multiple lines')
+  await setWrap(false)
+  await waitFor(() => title() && !wrappedText() && getComputedStyle(title()).whiteSpace === 'nowrap',
+    'disabling wrapping should restore single-line titles')
+  action('view-month').click()
+  f.setEvents([])
+  f.resizeCalendar()
+  await waitFor(() => !document.querySelector('.week-view') && !title(), 'fixture month was not restored')
+  if (surface === 'native') {
+    f.render('desktop', true)
+    await waitFor(() => f.toolbarZones?.some((zone) => zone.action === 'day-list-preview'),
+      'fixture WorkerW toolbar zones were not restored')
+  }
+  return `Verified ${surface} event title settings, wrapping in month/week, resize, and overflow count.`
+}
+
 void app.whenReady().then(async () => {
   const timeout = setTimeout(() => {
     console.error('Timed out waiting for the calendar renderer fixture.')
     app.exit(1)
-  }, 55_000)
+  }, 75_000)
   const win = new BrowserWindow({ width: 1200, height: 700, show: false,
     webPreferences: { backgroundThrottling: false } })
   try {
+    const browserUserAgent = win.webContents.getUserAgent().replace(/ Electron\/\S+/, '')
+    if (process.argv.includes('--wrap-only')) {
+      for (const [surface, userAgent] of [['native', undefined], ['browser', browserUserAgent]]) {
+        await win.loadURL('http://127.0.0.1:5173/panel.html', userAgent ? { userAgent } : undefined)
+        await win.webContents.executeJavaScript(`(${mountFixture})(${JSON.stringify(surface)})`)
+        const wrapping = await win.webContents.executeJavaScript(
+          `(${exerciseEventTitleWrapping})(${JSON.stringify(surface)})`
+        )
+        assert.match(wrapping, /^Verified/)
+        console.log(wrapping)
+      }
+      app.exit(0)
+      return
+    }
     await win.loadURL('http://127.0.0.1:5173/panel.html')
     await win.webContents.executeJavaScript(`(${mountFixture})()`)
     const result = await win.webContents.executeJavaScript(`(${exerciseFixture})()`)
@@ -828,6 +1183,9 @@ void app.whenReady().then(async () => {
     const presets = await win.webContents.executeJavaScript(`(${exerciseSkinPresets})()`)
     assert.match(presets, /^Verified/)
     console.log(presets)
+    const nativeWrapping = await win.webContents.executeJavaScript(`(${exerciseEventTitleWrapping})('native')`)
+    assert.match(nativeWrapping, /^Verified/)
+    console.log(nativeWrapping)
     const preview = await win.webContents.executeJavaScript(`(${exercisePreview})()`)
     assert.match(preview, /^Verified/)
     console.log(preview)
@@ -837,9 +1195,23 @@ void app.whenReady().then(async () => {
     const emoji = await win.webContents.executeJavaScript(`(${exerciseQuickEditEmoji})()`)
     assert.match(emoji, /^Verified/)
     console.log(emoji)
+    const completed = await win.webContents.executeJavaScript(`(${exerciseCompletedEditor})()`)
+    assert.match(completed, /^Verified/)
+    console.log(completed)
+    const palettes = await win.webContents.executeJavaScript(`(${exerciseBrightDatePalettes})()`)
+    assert.match(palettes, /^Verified/)
+    console.log(palettes)
+    await win.loadURL('http://127.0.0.1:5173/panel.html', { userAgent: browserUserAgent })
+    await win.webContents.executeJavaScript(`(${mountFixture})('browser')`)
+    const browserReset = await win.webContents.executeJavaScript(`(${exerciseBrowserTextReset})()`)
+    assert.match(browserReset, /^Verified/)
+    console.log(browserReset)
+    const browserWrapping = await win.webContents.executeJavaScript(`(${exerciseEventTitleWrapping})('browser')`)
+    assert.match(browserWrapping, /^Verified/)
+    console.log(browserWrapping)
   } finally {
     clearTimeout(timeout)
-    win.destroy()
+    if (!win.isDestroyed()) win.destroy()
   }
   app.exit(0)
 }).catch((error) => {

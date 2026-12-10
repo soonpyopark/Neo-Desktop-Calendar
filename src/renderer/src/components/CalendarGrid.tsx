@@ -80,6 +80,7 @@ import type { ExportCalendarRequest } from '../../../shared/exportCalendar'
 import { useMaxVisibleEvents } from '../hooks/useMaxVisibleEvents'
 import { usePeriodRowScroll } from '../hooks/usePeriodRowScroll'
 import {
+  DEFAULT_EVENT_TEXT_OPTIONS,
   EVENT_DENSITY_MAX,
   EVENT_DENSITY_MIN,
   EVENT_DENSITY_STEP,
@@ -468,8 +469,8 @@ export function CalendarGrid({
 }: CalendarGridProps): ReactElement {
   const { alert } = useAppDialog()
   const now = new Date()
-  const canEdit =
-    Boolean(user) || (isBrowserNeoCalendarHost() && hasBrowserAuthToken())
+  const isBrowserHost = isBrowserNeoCalendarHost()
+  const canEdit = Boolean(user) || (isBrowserHost && hasBrowserAuthToken())
   const {
     store,
     loading,
@@ -2080,13 +2081,25 @@ export function CalendarGrid({
     }
   }
 
-  const resetWindowSize = async (): Promise<void> => {
-    if (!window.neoCalendar?.resetWindowSize || modeBusy || !switchReady) return
+  const canResetAppearance = isBrowserHost
+    ? canEdit
+    : !!window.neoCalendar?.resetWindowSize && switchReady
+
+  const resetAppearance = async (): Promise<void> => {
+    if (modeBusy || !canResetAppearance) return
     setModeBusy(true)
     try {
-      await window.neoCalendar.resetWindowSize()
+      if (isBrowserHost) {
+        await patchStoreSettings({ viewOptions: DEFAULT_EVENT_TEXT_OPTIONS })
+      } else {
+        await window.neoCalendar.resetWindowSize?.()
+      }
     } catch (error) {
-      await alert(error instanceof Error ? error.message : '크기를 초기화하지 못했습니다.')
+      if (isBrowserHost) await refresh().catch(() => undefined)
+      const message = isBrowserHost
+        ? '일정 글자 모양을 초기화하지 못했습니다.'
+        : '크기를 초기화하지 못했습니다.'
+      await alert(error instanceof Error ? error.message : message)
     } finally {
       setModeBusy(false)
     }
@@ -2530,6 +2543,7 @@ export function CalendarGrid({
         dayColor={dayColors[cell.dateKey] ?? null}
         dayHighlight={dayHighlights[cell.dateKey] ?? null}
         eventCapacity={eventCapacity}
+        wrapEventTitles={store.settings.viewOptions.wrapEventTitles !== false}
         eventsHidden={eventsHidden}
         completedHidden={completedHidden}
         canEdit={canEdit}
@@ -3262,16 +3276,22 @@ export function CalendarGrid({
             >
               <WindowModeIcon />
             </InteractionUI>
-            {window.neoCalendar?.resetWindowSize ? (
+            {isBrowserHost || window.neoCalendar?.resetWindowSize ? (
               <InteractionUI
                 as="button"
                 className={cn(desktopModeIconBtnClass, densityIconBtnClass, iconBtnDisabledClass)}
                 captureOnHover={captureToolbarOnHover}
                 data-toolbar-action={CHROME_TOOLBAR_ACTIONS.resetWindowSize}
-                aria-label="크기 초기화"
-                title="달력 크기와 일정 글자 크기·자간·장평을 기본값으로 초기화"
-                disabled={modeBusy || !switchReady}
-                onClick={() => void resetWindowSize()}
+                aria-label={isBrowserHost ? '글자 모양 초기화' : '크기 초기화'}
+                title={
+                  isBrowserHost
+                    ? canEdit
+                      ? '일정 글자 크기·자간·장평을 기본값으로 초기화'
+                      : LOGIN_REQUIRED_TITLE
+                    : '달력 크기와 일정 글자 크기·자간·장평을 기본값으로 초기화'
+                }
+                disabled={modeBusy || !canResetAppearance}
+                onClick={() => void resetAppearance()}
               >
                 <ResetWindowSizeIcon />
               </InteractionUI>

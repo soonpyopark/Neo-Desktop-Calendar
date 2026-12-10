@@ -7,6 +7,7 @@ import {
   type MouseEvent,
   type ReactElement
 } from 'react'
+import { DAY_BRIGHT_COLOR_ROW } from '../../../shared/dayColorPalette'
 
 export type DayNumberProps = {
   solar: number
@@ -69,9 +70,11 @@ export function DayNumber({
     }
   }, [measure, solar, lunarLabel, termSuffix])
 
+  const brightHighlight = DAY_BRIGHT_COLOR_ROW.some((color) => color === highlight?.toLowerCase())
+
   return (
     <div
-      className={highlight ? 'day-number has-highlight' : 'day-number'}
+      className={`day-number${highlight ? ' has-highlight' : ''}${brightHighlight ? ' has-bright-highlight' : ''}`}
       ref={rootRef}
       style={highlight ? ({ '--day-highlight': highlight } as CSSProperties) : undefined}
       onClick={onClick}

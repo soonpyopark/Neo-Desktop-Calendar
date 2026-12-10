@@ -39,6 +39,7 @@ import type {
   MemberRecord,
   MemberSaveInput,
   StoreSettings,
+  StoreSettingsPatch,
   SyncHolidaysInput,
   SyncHolidaysResult,
   TagRecord,
@@ -85,7 +86,7 @@ export type SettingsPanelProps = {
   user: AuthUser | null
   onClose: () => void
   onSave: (patch: Partial<AppSettings>) => void | Promise<void>
-  onPatchStore: (patch: Partial<StoreSettings>) => Promise<void>
+  onPatchStore: (patch: StoreSettingsPatch) => Promise<void>
   onCreateCalendar: (
     input: Partial<CalendarRecord> & { name: string; color: string }
   ) => Promise<CalendarRecord>
@@ -205,7 +206,7 @@ function ViewOptionsPanel({
   storeSettings: StoreSettings
   appSettings: AppSettings | null
   currentLoginId: string
-  onPatchStore: (patch: Partial<StoreSettings>) => Promise<void>
+  onPatchStore: (patch: StoreSettingsPatch) => Promise<void>
   onSaveApp: (patch: Partial<AppSettings>) => void | Promise<void>
   onMainOpacityPreview?: (patch: OpacityPreviewPatch) => void
 }): ReactElement {
@@ -334,6 +335,23 @@ function ViewOptionsPanel({
               {' '}
               (끄면 헤더를 한 줄로 접습니다)
             </span>
+          </span>
+        </label>
+        <label className="flex items-center gap-2.5 text-sm text-gcal-body">
+          <input
+            type="checkbox"
+            checked={vo.wrapEventTitles !== false}
+            onChange={(e) => {
+              void onPatchStore({ viewOptions: { wrapEventTitles: e.target.checked } }).catch(
+                async (error) => {
+                  await alert(error instanceof Error ? error.message : '줄바꿈 설정을 저장하지 못했습니다.')
+                }
+              )
+            }}
+          />
+          <span>
+            일정 제목 줄바꿈
+            <span className="text-gcal-muted"> (월간·주간 보기에서 긴 제목을 여러 줄로 표시)</span>
           </span>
         </label>
       </div>

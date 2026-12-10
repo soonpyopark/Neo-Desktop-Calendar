@@ -27,8 +27,8 @@ import type {
   EventInput,
   EventListQuery,
   StoreSettings,
-  TagRecord,
-  ViewOptions
+  StoreSettingsPatch,
+  TagRecord
 } from '../../shared/calendarTypes'
 import type { AppSettings, LaunchMode, WidgetBounds } from '../../shared/ipc'
 import {
@@ -479,7 +479,7 @@ export class CalendarStore {
    * `viewOptions` patches are routed into viewOptionsBySurface[surface] (MDC).
    */
   patchStoreSettings(
-    patch: Omit<Partial<StoreSettings>, 'viewOptions'> & { viewOptions?: Partial<ViewOptions> },
+    patch: StoreSettingsPatch,
     dayColorsOwnerLoginId?: string | null,
     surface: ClientSurface = 'native'
   ): CalendarStoreSnapshot {

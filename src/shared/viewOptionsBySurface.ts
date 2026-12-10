@@ -1,6 +1,7 @@
 import type {
   ClientSurface,
   StoreSettings,
+  StoreSettingsPatch,
   SurfaceViewOptions,
   ViewOptions
 } from './calendarTypes'
@@ -21,6 +22,7 @@ export const SURFACE_SCOPED_VIEW_OPTION_KEYS = [
   'roundedCorners',
   'headerTitle',
   'dayListSortDesc',
+  'wrapEventTitles',
   'eventDensity',
   'eventLetterSpacing',
   'eventLetterWidth',
@@ -49,6 +51,7 @@ function pickSurfaceOptions(source: Partial<ViewOptions> | null | undefined): Su
     roundedCorners: Boolean(s.roundedCorners),
     headerTitle: normalizeHeaderTitle(s.headerTitle),
     dayListSortDesc: s.dayListSortDesc !== false,
+    wrapEventTitles: s.wrapEventTitles !== false,
     eventDensity: normalizeEventDensity(s.eventDensity),
     eventLetterSpacing: normalizeEventLetterSpacing(s.eventLetterSpacing),
     eventLetterWidth: normalizeEventLetterWidth(s.eventLetterWidth),
@@ -202,9 +205,9 @@ export function getShellRunAtStartup(settings: StoreSettings): boolean {
 
 /** Keys that must never be accepted from browser PATCH bodies. */
 export function stripBrowserShellSettingsPatch(
-  patch: Partial<StoreSettings>
-): Partial<StoreSettings> {
-  const next: Partial<StoreSettings> = { ...patch }
+  patch: StoreSettingsPatch
+): StoreSettingsPatch {
+  const next = { ...patch }
   delete next.viewOptionsBySurface
   delete next.widget
   if (next.viewOptions) {

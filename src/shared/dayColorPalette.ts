@@ -1,12 +1,20 @@
+/** Bright quick-pick row shared by the two date palettes, in rainbow order. */
+export const DAY_BRIGHT_COLOR_ROW = [
+  '#ff8b8b',
+  '#ffb36b',
+  '#ffdc3c',
+  '#a8ea67',
+  '#66d4ff',
+  '#a6a4ff',
+  '#e3a0ff'
+] as const
+
 /**
- * Day-cell frame colors — theme-neutral mid tones.
- * Hues step evenly around the wheel (red → amber → green → teal → blue → purple →
- * rose, plus one cool gray) at moderate saturation, each solved to the same relative
- * luminance (~0.33). That keeps the 2px frame visible on light *and* dark paper
- * without clashing with any skin (warm, cool, or neutral).
- * 19 presets + 색상 제거 + 사용자 정의 fill a 7 × 3 grid exactly.
+ * Day-cell top stripe: a bright row followed by 19 theme-neutral mid tones.
+ * With clear and custom colors, the compact palette is 7 columns by 4 rows.
  */
 export const DAY_COLOR_PALETTE = [
+  ...DAY_BRIGHT_COLOR_ROW,
   '#d88585',
   '#d08b69',
   '#c1953d',

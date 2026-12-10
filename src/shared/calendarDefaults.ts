@@ -117,6 +117,7 @@ export function createDefaultSettings(): StoreSettings {
       roundedCorners: false,
       headerTitle: { ...DEFAULT_HEADER_TITLE },
       dayListSortDesc: true,
+      wrapEventTitles: true,
       ...DEFAULT_EVENT_TEXT_OPTIONS,
       colorScheme: 'light',
       accentColor: DEFAULT_ACCENT_COLOR,

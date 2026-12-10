@@ -95,8 +95,8 @@ export function EventDetailContent({
         <div className="min-w-0 flex-1">
           <h3
             className={cn(
-              'm-0 flex flex-wrap items-center gap-1.5 text-xl font-normal leading-snug text-gcal-heading',
-              completed && 'opacity-70',
+              'm-0 flex flex-wrap items-center gap-1.5 text-xl font-normal leading-snug',
+              completed ? 'text-gcal-completed' : 'text-gcal-heading',
               titleEditable && 'cursor-pointer'
             )}
             title={titleEditable ? '더블클릭하여 편집' : undefined}

@@ -985,7 +985,7 @@ export function EventEditor({
               className={cn(
                 fieldClass,
                 'event-editor-title-input min-w-0 flex-1 text-[18px]',
-                completed && 'text-gcal-muted line-through',
+                completed && 'is-completed',
               )}
               placeholder="일정 추가 및 시간 설정"
               value={title}

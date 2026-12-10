@@ -14,7 +14,7 @@ import type {
   LoginAuditList,
   MemberRecord,
   MemberSaveInput,
-  StoreSettings,
+  StoreSettingsPatch,
   SyncHolidaysInput,
   SyncHolidaysResult,
   TagRecord,
@@ -482,7 +482,7 @@ export type NeoCalendarApi = {
   getCalendarEvent: (eventId: string) => Promise<CalendarEvent | null>
   getAttachmentUsage: () => Promise<AttachmentUsage>
   purgeOrphanAttachments: () => Promise<AttachmentPurgeResult>
-  patchStoreSettings: (patch: Partial<StoreSettings>) => Promise<CalendarStoreSnapshot>
+  patchStoreSettings: (patch: StoreSettingsPatch) => Promise<CalendarStoreSnapshot>
   replaceCalendarStore: (store: CalendarStoreSnapshot) => Promise<CalendarStoreSnapshot>
   /** MDC import: full replace (keep holidays-kr) or single-calendar merge */
   importCalendarStore: (payload: unknown) => Promise<CalendarStoreSnapshot>

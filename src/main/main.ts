@@ -86,7 +86,7 @@ import type {
   EventInput,
   EventListQuery,
   MemberSaveInput,
-  StoreSettings,
+  StoreSettingsPatch,
   SyncHolidaysInput,
   TagRecord
 } from '../shared/calendarTypes'
@@ -1025,12 +1025,12 @@ function registerIpc(): void {
     return attachmentService.purgeOrphans()
   })
   ipcMain.handle('calendar:get-data-root', () => calendarStore.dataRoot)
-  ipcMain.handle('calendar:patch-settings', (_event, patch: Partial<StoreSettings>) => {
+  ipcMain.handle('calendar:patch-settings', (_event, patch: StoreSettingsPatch) => {
     const user = auth.getUser()
     const loginId = user?.loginId
     const safePatch = isSuperAdminUser(user)
       ? (patch ?? {})
-      : (stripMemberAdminSettingsPatch({ ...(patch ?? {}) }) as Partial<StoreSettings>)
+      : (stripMemberAdminSettingsPatch({ ...(patch ?? {}) }) as StoreSettingsPatch)
     calendarStore.patchStoreSettings(safePatch, loginId, 'native')
     if (safePatch?.viewOptions && typeof safePatch.viewOptions.runAtStartup === 'boolean') {
       syncLoginItemFromStore(calendarStore)

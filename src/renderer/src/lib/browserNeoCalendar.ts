@@ -5,7 +5,6 @@ import type {
   CalendarStoreSnapshot,
   EventInput,
   MemberSaveInput,
-  StoreSettings,
   TagRecord,
   AttachmentUsage,
   AttachmentPurgeResult
@@ -579,7 +578,7 @@ export function installBrowserNeoCalendar(): void {
     getAttachmentUsage: () => http<AttachmentUsage>('GET', '/api/attachments/usage'),
     purgeOrphanAttachments: () =>
       http<AttachmentPurgeResult>('POST', '/api/attachments/purge-orphans', {}),
-    patchStoreSettings: (patch: Partial<StoreSettings>) =>
+    patchStoreSettings: (patch) =>
       http<CalendarStoreSnapshot>('PATCH', '/api/settings', patch),
     replaceCalendarStore: (store) =>
       http<CalendarStoreSnapshot>('POST', '/api/store/import', store),

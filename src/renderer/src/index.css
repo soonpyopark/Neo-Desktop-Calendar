@@ -22,6 +22,7 @@
   --color-gcal-border-light: var(--gcal-border-light);
   --color-gcal-grid-line: var(--gcal-grid-line);
   --color-gcal-muted: var(--gcal-muted);
+  --color-gcal-completed: var(--gcal-completed-text);
   --color-gcal-body: var(--gcal-body);
   --color-gcal-heading: var(--gcal-heading);
   --color-gcal-surface: var(--gcal-surface);
@@ -42,6 +43,7 @@
   --gcal-heading: #202124;
   --gcal-body: #3c4043;
   --gcal-muted: #70757a;
+  --gcal-completed-text: #85898e;
   --gcal-border: #dadce0;
   --gcal-border-light: #e8eaed;
   --gcal-grid-line: #b6bbc0;
@@ -125,6 +127,7 @@
   --gcal-heading: #e8eaed;
   --gcal-body: #bdc1c6;
   --gcal-muted: #bdc1c6;
+  --gcal-completed-text: #969ca3;
   --gcal-border: #5f6368;
   --gcal-border-light: #3c4043;
   --gcal-grid-line: #6b7075;
@@ -646,9 +649,9 @@ textarea {
   overscroll-behavior: none;
 }
 
-/* MDC completed event bars — muted chip, gray accent, struck title */
+/* Completed event bars use muted text without a strike. */
 .event-bar.is-completed {
-  color: #80868b;
+  color: var(--gcal-completed-text);
   background-color: transparent;
   opacity: 1;
   filter: none;
@@ -656,12 +659,6 @@ textarea {
 
 .event-bar.is-completed .event-bar-accent {
   background-color: #9aa0a6;
-}
-
-.event-bar.is-completed .event-title,
-.event-title.is-completed {
-  text-decoration: line-through;
-  opacity: 0.85;
 }
 
 /* Dark mode: light pastel chips sit on dark cells — brighten slightly on hover (MDC feel). */
@@ -1069,6 +1066,10 @@ textarea {
   isolation: isolate;
 }
 
+.day-cell:not(.today) .day-number.has-bright-highlight .solar {
+  color: #202124;
+}
+
 .day-number.has-highlight .solar::after {
   content: '';
   position: absolute;
@@ -1110,6 +1111,7 @@ textarea {
 }
 
 .day-events {
+  --event-more-height: calc(clamp(10px, 1.35vh, 13px) * var(--event-density, 1));
   position: relative;
   flex: 1;
   min-height: 0;
@@ -1222,6 +1224,52 @@ textarea {
   transform-origin: left center;
 }
 
+.day-event-stack {
+  display: flex;
+  flex-direction: column;
+  row-gap: calc(var(--event-lane-step) - var(--event-lane-height));
+  padding: var(--day-event-gap) 1px calc(var(--event-more-height) + var(--event-more-offset));
+}
+
+.day-event-stack > .event-bar {
+  position: relative;
+  inset: auto;
+  flex-wrap: wrap;
+  height: auto;
+  min-height: var(--event-lane-height);
+  padding-block: 2px;
+}
+
+.day-event-stack > .event-bar--overflow {
+  visibility: hidden;
+}
+
+.day-event-stack .event-title {
+  flex: 1 1 2em;
+  overflow: visible;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+  transform: none;
+}
+
+.day-event-stack .event-title-text {
+  display: block;
+  /* Match the wrapping width to the visual width after horizontal scaling. */
+  width: calc(100% / var(--event-letter-width, 0.88));
+  transform: scaleX(var(--event-letter-width, 0.88));
+  transform-origin: left center;
+}
+
+.event-title-prefix {
+  white-space: nowrap;
+}
+
+.event-title-text > .event-tag-icons {
+  margin-right: 0.25em;
+  vertical-align: middle;
+}
+
 .event-bar-remove {
   flex-shrink: 0;
   margin-left: 2px;
@@ -1324,7 +1372,7 @@ input[type='search']::-ms-clear,
 .day-list-preview-shell {
   min-width: 0;
   --day-list-font-scale: 1;
-  --day-list-font-size: calc(11pt * var(--day-list-font-scale));
+  --day-list-font-size: calc(9.9pt * var(--day-list-font-scale));
   --day-list-paper: color-mix(in srgb, var(--gcal-in-month-fill) 28%, var(--gcal-page-solid));
   --day-list-chrome: color-mix(in srgb, var(--neo-header-fill) 28%, var(--gcal-page-solid));
   --day-list-head-bg: color-mix(in srgb, var(--day-list-chrome) 94%, var(--gcal-heading));
@@ -1620,7 +1668,7 @@ input[type='search']::-ms-clear,
   color: var(--gcal-body);
 }
 
-/* `(완료)` marker — matches PDF/Excel day-list accent. */
+/* The portrait list uses the (완료) marker instead of dimming the title. */
 .day-list-preview-completed {
   color: #0070ce;
   font-weight: 700;
@@ -1983,10 +2031,6 @@ input[type='search']::-ms-clear,
   font-size: 12px;
   color: var(--gcal-muted);
   font-variant-numeric: tabular-nums;
-}
-
-.search-result-title.is-completed {
-  color: var(--gcal-muted);
 }
 
 .search-empty {
@@ -2697,7 +2741,7 @@ body.is-resizing-window {
 }
 
 .day-quick-edit-row.is-completed .day-quick-edit-item-title {
-  color: var(--gcal-muted);
+  color: var(--gcal-completed-text);
 }
 
 .day-quick-edit-trailing {
@@ -2895,6 +2939,7 @@ body.is-resizing-window {
   border: 1px solid var(--gcal-border);
   background: var(--gcal-surface);
   padding: 0.5rem;
+  overflow: auto;
   box-shadow: var(--shadow-g-lg, 0 8px 28px rgba(60, 64, 67, 0.22));
   box-sizing: border-box;
 }
@@ -3150,11 +3195,10 @@ html.neo-panel-window.dark form.shell-solid-surface.rounded-lg {
   justify-items: center;
 }
 
-/* 19 theme-neutral presets + 색상 제거 + 사용자 정의 = three even rows of 7. */
+/* Bright row + 19 original presets + clear and custom colors. */
 .day-color-palette--compact {
-  grid-template-rows: repeat(3, 22px);
   grid-template-columns: repeat(7, 22px);
-  grid-auto-flow: row;
+  grid-auto-rows: 22px;
 }
 
 .day-color-palette--compact .day-color-swatch {
@@ -3742,8 +3786,8 @@ html.neo-panel-window.dark form.shell-solid-surface.rounded-lg {
   right: 1px;
   top: auto;
   bottom: var(--event-more-offset, 2px);
-  height: calc(clamp(10px, 1.35vh, 13px) * var(--event-density, 1));
-  line-height: calc(clamp(10px, 1.35vh, 13px) * var(--event-density, 1));
+  height: var(--event-more-height);
+  line-height: var(--event-more-height);
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -3965,7 +4009,7 @@ html.neo-panel-window.dark form.shell-solid-surface.rounded-lg {
 }
 
 .day-events-popover-item.is-completed {
-  color: var(--gcal-muted);
+  color: var(--gcal-completed-text);
 }
 
 .event-tag-chip {
@@ -4175,6 +4219,10 @@ button.is-primary:hover:not(:disabled) {
 
 .event-editor-title-input {
   line-height: 1.25;
+}
+
+.event-editor-title-input.is-completed {
+  color: var(--gcal-completed-text);
 }
 
 .event-editor-action-btn {

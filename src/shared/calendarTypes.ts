@@ -162,6 +162,8 @@ export type SurfaceViewOptions = {
    * Default true for new installs / missing key.
    */
   dayListSortDesc: boolean
+  /** Wrap event titles in the month/week grid instead of truncating them. */
+  wrapEventTitles: boolean
   /**
    * Month/week event-bar density (0.75–1.25). Lower = smaller bars/text and more
    * events before "N개 더보기". Default 1.
@@ -271,6 +273,10 @@ export type StoreSettings = {
   /** Neo chrome extensions */
   headerOpacity: number
   shellOpacity: number
+}
+
+export type StoreSettingsPatch = Omit<Partial<StoreSettings>, 'viewOptions'> & {
+  viewOptions?: Partial<ViewOptions>
 }
 
 export type LoginAuditResult = 'success' | 'fail' | 'locked'

@@ -6,7 +6,7 @@ import type {
   EventInput,
   MemberRecord,
   MemberSaveInput,
-  StoreSettings,
+  StoreSettingsPatch,
   SyncHolidaysInput,
   SyncHolidaysResult,
   TagRecord
@@ -64,7 +64,7 @@ export type UseCalendarStoreResult = {
     patch: Partial<Pick<TagRecord, 'name' | 'color' | 'sortOrder'>>
   ) => Promise<TagRecord>
   deleteTag: (id: string) => Promise<void>
-  patchStoreSettings: (patch: Partial<StoreSettings>) => Promise<void>
+  patchStoreSettings: (patch: StoreSettingsPatch) => Promise<void>
   replaceStore: (next: CalendarStoreSnapshot) => Promise<void>
   importStore: (payload: unknown) => Promise<void>
   listMembers: () => Promise<MemberRecord[]>
@@ -228,7 +228,7 @@ export function useCalendarStore(): UseCalendarStoreResult {
         } else if (item.type === 'import-store') {
           await api.importCalendarStore(item.payload)
         } else if (item.type === 'patch-settings') {
-          await api.patchStoreSettings(item.payload as Partial<StoreSettings>)
+          await api.patchStoreSettings(item.payload as StoreSettingsPatch)
         }
       } catch (err) {
         console.warn('[offline-queue] replay failed', item.type, err)
@@ -666,8 +666,9 @@ export function useCalendarStore(): UseCalendarStoreResult {
   )
 
   const patchStoreSettings = useCallback(
-    async (patch: Partial<StoreSettings>) => {
+    async (patch: StoreSettingsPatch) => {
       const previousHeaderTitle = storeRef.current?.settings.viewOptions.headerTitle
+      const previousWrapEventTitles = storeRef.current?.settings.viewOptions.wrapEventTitles !== false
       // Optimistic: day cell colors should paint before IPC/refresh round-trip
       // (desktop mode store-changed used to briefly revert the tint).
       if (patch.dayColors) {
@@ -724,18 +725,28 @@ export function useCalendarStore(): UseCalendarStoreResult {
         )
       } catch (error) {
         const failedTitle = patch.viewOptions?.headerTitle
-        if (failedTitle && previousHeaderTitle && failedTitle !== previousHeaderTitle) {
+        const failedWrap = patch.viewOptions?.wrapEventTitles
+        if (failedTitle || failedWrap !== undefined) {
           setStore((current) => {
-            if (current.settings.viewOptions.headerTitle !== failedTitle) return current
+            const options = current.settings.viewOptions
+            const restoreTitle = failedTitle && previousHeaderTitle &&
+              failedTitle !== previousHeaderTitle && options.headerTitle === failedTitle
+            const restoreWrap = failedWrap !== undefined &&
+              failedWrap !== previousWrapEventTitles && options.wrapEventTitles === failedWrap
+            if (!restoreTitle && !restoreWrap) return current
             const next = {
               ...current,
               settings: {
                 ...current.settings,
-                viewOptions: { ...current.settings.viewOptions, headerTitle: previousHeaderTitle }
+                viewOptions: {
+                  ...options,
+                  ...(restoreTitle ? { headerTitle: previousHeaderTitle } : {}),
+                  ...(restoreWrap ? { wrapEventTitles: previousWrapEventTitles } : {})
+                }
               }
             }
             storeRef.current = next
-            writeCachedHeaderTitle(previousHeaderTitle)
+            if (restoreTitle) writeCachedHeaderTitle(previousHeaderTitle)
             return next
           })
         }

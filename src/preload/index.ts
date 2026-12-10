@@ -26,7 +26,6 @@ import type {
   EventInput,
   MemberRecord,
   MemberSaveInput,
-  StoreSettings,
   TagRecord,
   AttachmentUsage,
   AttachmentPurgeResult
@@ -294,7 +293,7 @@ const api: NeoCalendarApi = {
     ipcRenderer.invoke('attachments:usage') as Promise<AttachmentUsage>,
   purgeOrphanAttachments: () =>
     ipcRenderer.invoke('attachments:purge-orphans') as Promise<AttachmentPurgeResult>,
-  patchStoreSettings: (patch: Partial<StoreSettings>) =>
+  patchStoreSettings: (patch) =>
     ipcRenderer.invoke('calendar:patch-settings', patch) as Promise<CalendarStoreSnapshot>,
   replaceCalendarStore: (store: CalendarStoreSnapshot) =>
     ipcRenderer.invoke('calendar:replace-store', store) as Promise<CalendarStoreSnapshot>,

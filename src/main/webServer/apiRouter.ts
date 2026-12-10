@@ -7,6 +7,7 @@ import type { AuthUser } from '../../shared/ipc'
 import type {
   EventInput,
   MemberSaveInput,
+  StoreSettingsPatch,
   SyncHolidaysInput,
   TagRecord
 } from '../../shared/calendarTypes'
@@ -187,13 +188,13 @@ export async function handleApiRequest(
   }
 
   if (p === '/api/settings' && m === 'PATCH') {
-    let patch = stripBrowserShellSettingsPatch((body ?? {}) as never)
+    let patch = stripBrowserShellSettingsPatch((body ?? {}) as StoreSettingsPatch)
     if (!asSuperAdmin) {
       patch = stripMemberAdminSettingsPatch(patch as Record<string, unknown>) as typeof patch
     }
     // dayColors are stored per login (dayColorsByLoginId), matching Electron IPC.
     // Presentation prefs go to viewOptionsBySurface.browser — not native.
-    calendarStore.patchStoreSettings(patch as never, loginId, 'browser')
+    calendarStore.patchStoreSettings(patch, loginId, 'browser')
     onStoreMutated()
     return { status: 200, body: snapshot() }
   }

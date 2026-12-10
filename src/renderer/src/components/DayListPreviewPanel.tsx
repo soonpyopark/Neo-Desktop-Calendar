@@ -72,7 +72,7 @@ type PreviewMenu = 'export' | 'sort' | 'text'
 /**
  * One text run. `matchIndex` is the panel-wide ordinal of an in-panel find hit,
  * `url` marks runs that belong to a URL detected inside the text.
- * `completed` styles the `(완료)` marker (#0070CE bold).
+ * `completed` styles the `(완료)` marker.
  */
 type TextPart = {
   text: string
