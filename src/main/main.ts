@@ -1,7 +1,10 @@
-import { app, BrowserWindow, dialog, ipcMain, powerMonitor, screen, shell } from 'electron'
-import { copyFile, mkdir, readFile } from 'node:fs/promises'
+import { app, BrowserWindow, dialog, ipcMain as nativeIpcMain, net, powerMonitor, safeStorage, screen, shell } from 'electron'
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { AuthService } from './auth'
+import { AgentConnection, type AgentProfile } from './agent/AgentConnection'
+import { callAgentCalendarRoute, isAgentRoutedChannel } from './agent/agentCalendarRoutes'
+import { readJsonFile, writeJsonAtomic } from './calendarStore/atomicJson'
 import { CalendarStore } from './calendarStore/CalendarStore'
 import { EventAttachmentService } from './calendarStore/eventAttachments'
 import { MembersStore } from './calendarStore/membersStore'
@@ -183,6 +186,7 @@ let attachmentService: EventAttachmentService
 let membersStore: MembersStore
 let settingsStore: SettingsStore
 let auth: AuthService
+let agent: AgentConnection
 let desktopMode: DesktopModeController
 let webServer: CalendarWebServer | null = null
 let tray: AppTray | null = null
@@ -276,6 +280,15 @@ function notifyStoreChanged(): void {
   } catch {
     /* ignore */
   }
+  if (!agent?.status.origin) notifyRendererStoreChanged()
+  try {
+    tray?.rebuildMenu?.()
+  } catch {
+    /* ignore */
+  }
+}
+
+function notifyRendererStoreChanged(): void {
   // Push to Electron renderer + floating panels so QE/detail/editor stay in sync.
   try {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -289,11 +302,6 @@ function notifyStoreChanged(): void {
   } catch {
     /* ignore */
   }
-  try {
-    tray?.rebuildMenu?.()
-  } catch {
-    /* ignore */
-  }
 }
 /** True only for tray "종료" / OS shutdown — otherwise close hides to tray (MDC). */
 let forceQuit = false
@@ -301,6 +309,7 @@ let forceQuit = false
 function requestQuit(): void {
   forceQuit = true
   desktopMode?.persistSession()
+  agent?.stop()
   try {
     webServer?.stop()
   } catch {
@@ -451,7 +460,7 @@ function checkFloatingDayQuickEdit(hit: EmbeddedDayDoubleClick): void {
 function openFloatingDayQuickEdit(payload: OpenDayQuickEditPayload): void {
   const win = mainWindow
   if (!win || win.isDestroyed() || !panelWindowManager) return
-  if (!auth?.getUser()) {
+  if (!(agent?.status.origin ? agent.authUser : auth?.getUser())) {
     panelWindowManager.openEmbedded({
       mainWindow: win,
       init: { kind: 'login', dismissible: true },
@@ -673,6 +682,63 @@ function createWindow(options: { recovering?: boolean } = {}): void {
 }
 
 function registerIpc(): void {
+  const ipcMain = {
+    on: nativeIpcMain.on.bind(nativeIpcMain),
+    handle: (channel: string, handler: Parameters<typeof nativeIpcMain.handle>[1]) => {
+      nativeIpcMain.handle(channel, (event, ...args) => {
+        if (!agent.status.origin || !isAgentRoutedChannel(channel)) return handler(event, ...args)
+        const owner = resolveNativeDialogParent(event) ?? undefined
+        return callAgentCalendarRoute(agent, {
+          getAppSettings: () => settingsStore.getSettings(),
+          getRunAtStartup: () => getShellRunAtStartup(calendarStore.getSnapshot().settings),
+          patchRunAtStartup: (enabled) => {
+            calendarStore.patchStoreSettings({ viewOptions: { runAtStartup: enabled } }, null, 'native')
+            syncLoginItemFromStore(calendarStore)
+          },
+          pickAttachments: async () => {
+            const options: Electron.OpenDialogOptions = {
+              title: '서버 일정에 첨부할 파일 선택',
+              properties: ['openFile', 'multiSelections'],
+              buttonLabel: '첨부'
+            }
+            const result = await withNativeDialog(() => owner
+              ? dialog.showOpenDialog(owner, options)
+              : dialog.showOpenDialog(options))
+            return result.canceled ? [] : result.filePaths
+          },
+          saveDownload: async (filename, bytes) => {
+            const options = { defaultPath: join(app.getPath('downloads'), filename) }
+            const result = await withNativeDialog(() => owner
+              ? dialog.showSaveDialog(owner, options)
+              : dialog.showSaveDialog(options))
+            if (result.canceled || !result.filePath) return null
+            await writeFile(result.filePath, bytes)
+            return result.filePath
+          },
+          changed: notifyRendererStoreChanged
+        }, channel, args)
+      })
+    }
+  }
+  nativeIpcMain.handle('agent:status', () => agent.status)
+  nativeIpcMain.handle('agent:test', (_event, input: string) => agent.test(String(input ?? '')))
+  let switchingAgent = false
+  nativeIpcMain.handle('agent:set-origin', async (_event, input: string | null) => {
+    if (switchingAgent) throw new Error('사용 방식을 전환하는 중입니다.')
+    const previous = agent.status.origin
+    const normalized = input === null ? null : String(input ?? '')
+    switchingAgent = true
+    try {
+      await agent.switchTo(normalized)
+      if (previous === agent.status.origin) return
+      pendingDayDoubleClick = null
+      panelWindowManager?.closeAll({ force: true })
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload()
+    } finally {
+      switchingAgent = false
+    }
+  })
+
   const snapshotForUser = (
     loginId: string | null | undefined = auth.getUser()?.loginId,
     surface: 'native' | 'browser' = 'native'
@@ -798,11 +864,17 @@ function registerIpc(): void {
     desktopMode.enterDesktop({ intentional: true, force: false })
   )
   ipcMain.handle('enter-window', () => desktopMode.enterWindow())
-  ipcMain.handle('reset-window-size', (event) => {
+  ipcMain.handle('reset-window-size', async (event) => {
     if (event.sender !== mainWindow?.webContents) return
     desktopMode.resetWindowSize()
     // Discard any double-click that began at the previous screen geometry.
     pendingDayDoubleClick = null
+    if (agent.status.origin) {
+      if (!agent.authUser) return
+      await agent.request('PATCH', '/api/settings', { viewOptions: DEFAULT_EVENT_TEXT_OPTIONS })
+      notifyRendererStoreChanged()
+      return
+    }
     if (!auth.getUser()) return
     try {
       calendarStore.patchStoreSettings({ viewOptions: DEFAULT_EVENT_TEXT_OPTIONS }, null, 'native')
@@ -1549,6 +1621,29 @@ function bootApp(): void {
     syncOwnerNameFromLoginId(sessionUser.loginId)
   }
   syncLoginItemFromStore(calendarStore)
+  const agentProfilePath = join(app.getPath('userData'), 'agent-connection.json')
+  agent = new AgentConnection({
+    fetch: (input, init) => net.fetch(input instanceof URL ? input.href : input, init),
+    saveProfile: (profile) => writeJsonAtomic(agentProfilePath, profile),
+    protectToken: (token) => {
+      if (!safeStorage.isEncryptionAvailable() || safeStorage.getSelectedStorageBackend?.() === 'basic_text') return undefined
+      return safeStorage.encryptString(token).toString('base64')
+    },
+    unprotectToken: (token) => {
+      try { return safeStorage.decryptString(Buffer.from(token, 'base64')) } catch { return undefined }
+    },
+    onStoreChanged: notifyRendererStoreChanged,
+    onAuthChanged: notifyAuthChanged,
+    onStatusChanged: (status) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.webContents.send('agent:status-changed', status)
+      }
+    }
+  })
+  const savedAgent = readJsonFile<AgentProfile>(agentProfilePath)
+  if (savedAgent?.origin) {
+    try { agent.restore(savedAgent) } catch { console.warn('[agent] Invalid saved server address') }
+  }
   console.log('[calendar-store] Data root:', calendarStore.dataRoot)
   desktopMode = new DesktopModeController({
     getWindow: () => mainWindow,

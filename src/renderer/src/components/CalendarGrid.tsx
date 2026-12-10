@@ -72,6 +72,7 @@ import {
 import { RecurrenceScopeDialog } from './RecurrenceScopeDialog'
 import { SearchPanel } from './SearchPanel'
 import { SettingsPanel } from './SettingsPanel'
+import { agentStatusLabel, useAgentStatus } from './AgentModeSettings'
 import { ExportOptionsPanel } from './ExportOptionsPanel'
 import { FooterHelpPanel } from './FooterHelpPanel'
 import { HeaderTitleEditorPanel } from './HeaderTitleEditorPanel'
@@ -531,6 +532,7 @@ export function CalendarGrid({
     canUndo,
     canRedo
   } = useCalendarStore()
+  const agentStatus = useAgentStatus()
 
   const [viewMode, setViewMode] = useState<ViewMode>('month')
   const [viewAnchor, setViewAnchor] = useState<CalendarViewAnchor>(() => ({
@@ -3429,6 +3431,13 @@ export function CalendarGrid({
               창 모드 유지
             </button>
           </div>
+        </div>
+      ) : null}
+
+      {agentStatus?.origin && (!agentStatus.connected || !user) ? (
+        <div className="desktop-recovery-banner interaction-ui" role="status">
+          <strong>{agentStatusLabel(agentStatus)}</strong>
+          <span>{agentStatus.connected ? '서버 계정으로 로그인해 주세요.' : '연결이 복구될 때까지 저장할 수 없습니다.'} {agentStatus.origin}</span>
         </div>
       ) : null}
 

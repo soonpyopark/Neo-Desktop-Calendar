@@ -6,6 +6,7 @@ import {
   type ReactElement
 } from 'react'
 import { InteractionUI } from './InteractionUI'
+import { useAgentStatus } from './AgentModeSettings'
 
 export type LoginDialogProps = {
   open: boolean
@@ -53,6 +54,7 @@ export function LoginDialog({
   onSubmit
 }: LoginDialogProps): ReactElement | null {
   const isFloating = surface === 'floating'
+  const agentOrigin = useAgentStatus()?.origin
   const [loginId, setLoginId] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -144,7 +146,7 @@ export function LoginDialog({
       <h2 id="login-dialog-title" className="mdc-login-title">
         로그인
       </h2>
-      <p className="mdc-login-subtitle">회원 계정으로 로그인한 뒤 캘린더를 이용합니다.</p>
+      <p className="mdc-login-subtitle">{agentOrigin ? `${agentOrigin} 서버 계정으로 로그인합니다.` : '회원 계정으로 로그인한 뒤 캘린더를 이용합니다.'}</p>
       {showDefaultAdminHint ? (
         <p className="mdc-login-default-hint">
           최초 로그인 ID / PWD : admin / admin1234 (변경 후 사용)

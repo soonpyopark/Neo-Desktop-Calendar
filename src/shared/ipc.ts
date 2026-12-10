@@ -111,6 +111,8 @@ export type LoginResult =
   | { ok: true; user: AuthUser }
   | { ok: false; error: string; locked?: boolean; retryAfterSec?: number }
 
+export type AgentStatus = { origin: string | null; connected: boolean; live: boolean }
+
 export type DesktopEmbedIssue =
   | 'explorer-not-ready'
   | 'host-unavailable'
@@ -325,6 +327,10 @@ export type AttachmentImageResult =
   | { ok: false; reason: 'not-image' | 'too-large' }
 
 export type NeoCalendarApi = {
+  getAgentStatus?: () => Promise<AgentStatus>
+  testAgentConnection?: (url: string) => Promise<{ origin: string }>
+  setAgentOrigin?: (url: string | null) => Promise<void>
+  onAgentStatusChanged?: (listener: (status: AgentStatus) => void) => () => void
   setIgnoreMouse: (ignore: boolean, options?: SetIgnoreMouseOptions) => void
   /**
    * True when WorkerW desktop-under-icons is available (Windows only).

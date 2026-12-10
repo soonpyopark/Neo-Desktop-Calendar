@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  AgentStatus,
   AppSettings,
   ClickForwardHitZone,
   ClientHitRect,
@@ -32,6 +33,14 @@ import type {
 } from '../shared/calendarTypes'
 
 const api: NeoCalendarApi = {
+  getAgentStatus: () => ipcRenderer.invoke('agent:status') as Promise<AgentStatus>,
+  testAgentConnection: (url) => ipcRenderer.invoke('agent:test', url),
+  setAgentOrigin: (url) => ipcRenderer.invoke('agent:set-origin', url),
+  onAgentStatusChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, status: AgentStatus): void => listener(status)
+    ipcRenderer.on('agent:status-changed', handler)
+    return () => ipcRenderer.removeListener('agent:status-changed', handler)
+  },
   setIgnoreMouse: (ignore: boolean, options: SetIgnoreMouseOptions = { forwardToOverlay: true }) => {
     ipcRenderer.send('set-ignore-mouse', ignore, options)
   },

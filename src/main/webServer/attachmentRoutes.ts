@@ -2,7 +2,11 @@ import { createReadStream, statSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename } from 'node:path'
 import { AuthService } from '../auth'
+import type { CalendarStore } from '../calendarStore/CalendarStore'
 import type { EventAttachmentService } from '../calendarStore/eventAttachments'
+import { HOLIDAYS_KR_CALENDAR_ID } from '../../shared/calendarDefaults'
+import type { AuthUser } from '../../shared/ipc'
+import { isSuperAdminUser } from '../../shared/members'
 import {
   contentTypeOf,
   getMultipartBoundary,
@@ -57,10 +61,11 @@ export async function tryHandleAttachmentRequest(options: {
   res: ServerResponse
   path: string
   auth: AuthService
+  calendarStore: CalendarStore
   attachments: EventAttachmentService
   onStoreMutated: () => void
 }): Promise<boolean> {
-  const { req, res, path, auth, attachments, onStoreMutated } = options
+  const { req, res, path, auth, calendarStore, attachments, onStoreMutated } = options
   const method = (req.method ?? 'GET').toUpperCase()
 
   const postMatch = path.match(/^\/api\/events\/([^/]+)\/attachments\/?$/)
@@ -81,9 +86,30 @@ export async function tryHandleAttachmentRequest(options: {
     return true
   }
 
+  const checkEventAccess = (eventIds: string[], currentUser: AuthUser | null = user): boolean => {
+    if (!currentUser) {
+      sendJson(res, 401, { ok: false, error: '로그인이 필요합니다.' })
+      return false
+    }
+    const asSuperAdmin = isSuperAdminUser(currentUser)
+    for (const id of eventIds) {
+      const event = calendarStore.findEventForLogin(currentUser.loginId, id, 'browser', asSuperAdmin)
+      if (!event || event.id !== id) {
+        sendJson(res, 404, { ok: false, error: '일정을 찾을 수 없습니다.' })
+        return false
+      }
+      if (!asSuperAdmin && event.calendarId === HOLIDAYS_KR_CALENDAR_ID) {
+        sendJson(res, 403, { ok: false, error: '권한이 없습니다.' })
+        return false
+      }
+    }
+    return true
+  }
+
   try {
     if (postMatch && method === 'POST') {
       const eventId = decodeURIComponent(postMatch[1])
+      if (!checkEventAccess([eventId])) return true
       const contentType = contentTypeOf(req)
       const boundary = getMultipartBoundary(contentType)
       let uploads: Array<{ name: string; data: Buffer; mime?: string }> = []
@@ -116,6 +142,8 @@ export async function tryHandleAttachmentRequest(options: {
         return true
       }
 
+      // The session or event ownership can change while the body is arriving.
+      if (!checkEventAccess([eventId], auth.getBrowserUser(token))) return true
       const updated = attachments.addFromBuffers(eventId, uploads)
       onStoreMutated()
       sendJson(res, 200, updated)
@@ -124,6 +152,7 @@ export async function tryHandleAttachmentRequest(options: {
 
     if (copyMatch && method === 'POST') {
       const targetEventId = decodeURIComponent(copyMatch[1])
+      if (!checkEventAccess([targetEventId])) return true
       const raw = await readRawBody(req)
       const text = raw.toString('utf8').trim()
       const body = text
@@ -134,6 +163,7 @@ export async function tryHandleAttachmentRequest(options: {
         sendJson(res, 400, { ok: false, error: '원본 일정 ID가 필요합니다.' })
         return true
       }
+      if (!checkEventAccess([targetEventId, sourceEventId], auth.getBrowserUser(token))) return true
       const updated = attachments.copyBetweenEvents(sourceEventId, targetEventId)
       onStoreMutated()
       sendJson(res, 200, updated)
@@ -146,6 +176,7 @@ export async function tryHandleAttachmentRequest(options: {
       const action = itemMatch[3] ?? null
 
       if (method === 'DELETE' && !action) {
+        if (!checkEventAccess([eventId])) return true
         const updated = attachments.remove(eventId, attachmentId)
         onStoreMutated()
         sendJson(res, 200, updated)
@@ -157,6 +188,7 @@ export async function tryHandleAttachmentRequest(options: {
         (method === 'GET' && action === 'open') ||
         (method === 'POST' && action === 'open')
       ) {
+        if (!checkEventAccess([eventId])) return true
         streamAttachment(res, attachments, eventId, attachmentId)
         return true
       }

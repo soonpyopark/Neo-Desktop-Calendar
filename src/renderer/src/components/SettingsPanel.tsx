@@ -7,6 +7,7 @@ import {
   type ReactNode
 } from 'react'
 import { InteractionUI } from './InteractionUI'
+import { AgentModeSettings, useAgentStatus } from './AgentModeSettings'
 import { ImportExportPanel } from './ImportExportPanel'
 import { HolidaysSyncPanel } from './HolidaysSyncPanel'
 import { MemberCalendarsPanel } from './MemberCalendarsPanel'
@@ -199,6 +200,7 @@ function ViewOptionsPanel({
   storeSettings,
   appSettings,
   currentLoginId,
+  agentMode,
   onPatchStore,
   onSaveApp,
   onMainOpacityPreview
@@ -206,6 +208,7 @@ function ViewOptionsPanel({
   storeSettings: StoreSettings
   appSettings: AppSettings | null
   currentLoginId: string
+  agentMode: boolean
   onPatchStore: (patch: StoreSettingsPatch) => Promise<void>
   onSaveApp: (patch: Partial<AppSettings>) => void | Promise<void>
   onMainOpacityPreview?: (patch: OpacityPreviewPatch) => void
@@ -249,10 +252,10 @@ function ViewOptionsPanel({
   }, [vo, appSettings, storeSettings])
 
   useEffect(() => {
-    if (!currentLoginId) return
+    if (!currentLoginId || agentMode) return
     if ((storeSettings.ownerName ?? '').trim() === currentLoginId) return
     void onPatchStore({ ownerName: currentLoginId })
-  }, [currentLoginId, storeSettings.ownerName, onPatchStore])
+  }, [agentMode, currentLoginId, storeSettings.ownerName, onPatchStore])
 
   const persistView = async (patch: Partial<ViewOptions>): Promise<void> => {
     const next: ViewOptions = {
@@ -511,7 +514,7 @@ function ViewOptionsPanel({
             }}
           />
         </label>
-        <p className="text-sm text-gcal-muted">데이터 폴더: {dataRoot || '…'}</p>
+        <p className="text-sm text-gcal-muted">{agentMode ? '서버 주소' : '데이터 폴더'}: {dataRoot || '…'}</p>
       </div>
     </div>
   )
@@ -1238,7 +1241,9 @@ export function SettingsPanel({
   const [newCalColor, setNewCalColor] = useState(() => getDefaultCalendarColor(0))
 
   const currentLoginId = user?.loginId ?? ''
-  const isSuperAdmin = isSuperAdminUser(user)
+  const agentStatus = useAgentStatus()
+  const agentMode = Boolean(agentStatus?.origin)
+  const isSuperAdmin = isSuperAdminUser(user) && !agentMode
 
   const sharedCalendars = useMemo(
     () => sortCalendarsByOrder(store.calendars.filter((c) => isSharedCalendar(c))),
@@ -1509,14 +1514,18 @@ export function SettingsPanel({
 
           <div className="settings-panel-content settings-scroll">
           {section === 'general' && (
-            <ViewOptionsPanel
-              storeSettings={store.settings}
-              appSettings={settings}
-              currentLoginId={currentLoginId}
-              onPatchStore={onPatchStore}
-              onSaveApp={onSave}
-              onMainOpacityPreview={onMainOpacityPreview}
-            />
+            <>
+              <AgentModeSettings />
+              <ViewOptionsPanel
+                storeSettings={store.settings}
+                appSettings={settings}
+                currentLoginId={currentLoginId}
+                agentMode={agentMode}
+                onPatchStore={onPatchStore}
+                onSaveApp={onSave}
+                onMainOpacityPreview={onMainOpacityPreview}
+              />
+            </>
           )}
 
           {section === 'add-calendar' && (

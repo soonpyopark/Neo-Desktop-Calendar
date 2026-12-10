@@ -5,12 +5,16 @@ import type { MembersStore } from '../calendarStore/membersStore'
 import type { EventAttachmentService } from '../calendarStore/eventAttachments'
 import type { AuthUser } from '../../shared/ipc'
 import type {
+  CalendarEvent,
+  CalendarRecord,
   EventInput,
   MemberSaveInput,
   StoreSettingsPatch,
   SyncHolidaysInput,
   TagRecord
 } from '../../shared/calendarTypes'
+import { HOLIDAYS_KR_CALENDAR_ID } from '../../shared/calendarDefaults'
+import { sortCalendarsByOrder } from '../../shared/calendarOrder.js'
 import {
   can,
   isSuperAdminUser,
@@ -60,6 +64,10 @@ function requireCap(
 ): ApiResult | null {
   if (!can(user, capability)) return jsonError(403, '권한이 없습니다.')
   return null
+}
+
+function loginKey(loginId: string | undefined): string {
+  return String(loginId ?? '').trim().toLowerCase()
 }
 
 /**
@@ -139,7 +147,26 @@ export async function handleApiRequest(
   const user = gate.user
   const loginId = user.loginId
   const asSuperAdmin = isSuperAdminUser(user)
+  const memberKey = loginKey(loginId)
   const snapshot = () => calendarStore.getSnapshotForLogin(loginId, 'browser', asSuperAdmin)
+  const memberOwnsCalendar = (calendar: CalendarRecord): boolean =>
+    loginKey(calendar.ownerLoginId) === memberKey
+  // Match the read projection: an ownerless legacy event inherits its calendar's owner.
+  const memberOwnsEventInOwnCalendar = (event: CalendarEvent): boolean => {
+    const owner = loginKey(event.ownerLoginId)
+    return !owner || owner === memberKey
+  }
+  const calendarNotFound = () => jsonError(404, '캘린더를 찾을 수 없습니다.')
+  const eventNotFound = () => jsonError(404, '일정을 찾을 수 없습니다.')
+  const forbidden = () => jsonError(403, '권한이 없습니다.')
+  const findCalendar = (id: string) => calendarStore.peekSnapshot().calendars.find((c) => c.id === id)
+  const checkCalendarWrite = (id: string): ApiResult | null => {
+    const calendar = findCalendar(id)
+    if (!calendar) return calendarNotFound()
+    if (asSuperAdmin) return null
+    if (id === HOLIDAYS_KR_CALENDAR_ID) return forbidden()
+    return memberOwnsCalendar(calendar) ? null : calendarNotFound()
+  }
 
   if (p === '/api/store' && m === 'GET') {
     return { status: 200, body: calendarStore.snapshotMetaForLogin(loginId, 'browser', asSuperAdmin) }
@@ -191,6 +218,11 @@ export async function handleApiRequest(
     let patch = stripBrowserShellSettingsPatch((body ?? {}) as StoreSettingsPatch)
     if (!asSuperAdmin) {
       patch = stripMemberAdminSettingsPatch(patch as Record<string, unknown>) as typeof patch
+      // Members write their own preferences, never another login's preference maps.
+      delete patch.hiddenCalendarIdsByLoginId
+      delete patch.dayColorsByLoginId
+      delete patch.dayHighlightsByLoginId
+      delete patch.holidaysKr
     }
     // dayColors are stored per login (dayColorsByLoginId), matching Electron IPC.
     // Presentation prefs go to viewOptionsBySurface.browser — not native.
@@ -208,11 +240,14 @@ export async function handleApiRequest(
   }
 
   if (p === '/api/events' && m === 'POST') {
-    const input = body as EventInput
+    const input = (body ?? {}) as EventInput
+    if (typeof input.calendarId !== 'string') return jsonError(400, '캘린더 ID가 필요합니다.')
+    const denied = checkCalendarWrite(input.calendarId)
+    if (denied) return denied
     const created = calendarStore.addEvent({
       ...input,
       createdBy: loginId,
-      ownerLoginId: input.ownerLoginId ?? loginId
+      ownerLoginId: asSuperAdmin ? input.ownerLoginId ?? loginId : loginId
     })
     onStoreMutated()
     return { status: 200, body: created }
@@ -223,37 +258,53 @@ export async function handleApiRequest(
     const id = decodeURIComponent(eventMatch[1])
     if (m === 'GET') {
       const found = calendarStore.findEventForLogin(loginId, id, 'browser', asSuperAdmin)
-      if (!found) return jsonError(404, '일정을 찾을 수 없습니다.')
+      if (!found) return eventNotFound()
       return { status: 200, body: found }
     }
-    if (m === 'PUT' || m === 'PATCH') {
-      const updated = calendarStore.editEvent(id, (body ?? {}) as never)
+    if (m === 'PUT' || m === 'PATCH' || m === 'DELETE') {
+      const event = calendarStore.peekSnapshot().events.find((item) => item.id === id)
+      if (!event) {
+        return m === 'DELETE' && asSuperAdmin ? { status: 200, body: { ok: true } } : eventNotFound()
+      }
+      if (!asSuperAdmin) {
+        const denied = checkCalendarWrite(event.calendarId)
+        if (denied) return denied.status === 403 ? denied : eventNotFound()
+        if (!memberOwnsEventInOwnCalendar(event)) return eventNotFound()
+      }
+      if (m === 'DELETE') {
+        calendarStore.removeEvent(id)
+        deps.attachments.deleteAllForEvent(id)
+        onStoreMutated()
+        return { status: 200, body: { ok: true } }
+      }
+
+      const patch = { ...((body ?? {}) as Partial<CalendarEvent>) }
+      if (!asSuperAdmin) {
+        delete patch.ownerLoginId
+        delete patch.createdBy
+      }
+      if (Object.prototype.hasOwnProperty.call(patch, 'calendarId')) {
+        if (typeof patch.calendarId !== 'string') return jsonError(400, '캘린더 ID가 올바르지 않습니다.')
+        const denied = checkCalendarWrite(patch.calendarId)
+        if (denied) return denied
+      }
+      const updated = calendarStore.editEvent(id, patch)
       onStoreMutated()
       return { status: 200, body: updated }
-    }
-    if (m === 'DELETE') {
-      calendarStore.removeEvent(id)
-      onStoreMutated()
-      return { status: 200, body: { ok: true } }
     }
   }
 
   if (p === '/api/calendars' && m === 'POST') {
-    const input = (body ?? {}) as Partial<{
-      name: string
-      color: string
-      ownerLoginId: string
-      ownerName: string
-    }> &
-      Record<string, unknown>
+    const input = (body ?? {}) as Partial<CalendarRecord>
     const name = typeof input.name === 'string' ? input.name : ''
     const color = typeof input.color === 'string' ? input.color : '#64748b'
     const created = calendarStore.createCalendar({
-      ...input,
+      // Calendar IDs are also disk keys. Members must never choose the key to write.
+      ...(asSuperAdmin ? input : { description: input.description, sortOrder: input.sortOrder }),
       name,
       color,
-      ownerLoginId: input.ownerLoginId || loginId,
-      ownerName: input.ownerName || loginId
+      ownerLoginId: (asSuperAdmin && input.ownerLoginId) || loginId,
+      ownerName: (asSuperAdmin && input.ownerName) || loginId
     })
     const adminId = resolveAdminCredentials().id
     calendarStore.hideNewMemberCalendarForAdmin(created, adminId)
@@ -266,12 +317,48 @@ export async function handleApiRequest(
   if (p === '/api/calendars/reorder' && m === 'PUT') {
     const payload = (body ?? {}) as { orderedIds?: unknown }
     const orderedIds = Array.isArray(payload.orderedIds)
-      ? payload.orderedIds.map((id) => String(id ?? '').trim()).filter(Boolean)
+      ? [...new Set(payload.orderedIds.map((id) => String(id ?? '').trim()).filter(Boolean))]
       : []
     if (orderedIds.length === 0) return jsonError(400, 'orderedIds가 필요합니다.')
-    const calendars = calendarStore.reorderCalendars(orderedIds)
+    if (asSuperAdmin) {
+      const calendars = calendarStore.reorderCalendars(orderedIds)
+      onStoreMutated()
+      return { status: 200, body: { ok: true, calendars } }
+    }
+
+    for (const id of orderedIds) {
+      const denied = checkCalendarWrite(id)
+      if (denied) return denied
+    }
+    // The store's global reorder can renumber other calendars. Only reorder the
+    // member's calendars, keeping unselected ones in their existing member slots.
+    const ownCalendars = sortCalendarsByOrder(
+      calendarStore.peekSnapshot().calendars.filter(
+        (calendar) => calendar.id !== HOLIDAYS_KR_CALENDAR_ID && memberOwnsCalendar(calendar)
+      )
+    )
+    const requestedOrder = new Map(orderedIds.map((id, index) => [id, index]))
+    const existingOrders = ownCalendars.map((calendar) => calendar.sortOrder)
+    const canKeepGlobalSlots = existingOrders.every(
+      (order, index) =>
+        typeof order === 'number' &&
+        Number.isFinite(order) &&
+        (index === 0 || order > (existingOrders[index - 1] as number))
+    )
+    const slotOrders = canKeepGlobalSlots
+      ? (existingOrders as number[])
+      : ownCalendars.map((_calendar, index) => index)
+    const selectedSlots = ownCalendars.flatMap((calendar, index) =>
+      requestedOrder.has(calendar.id) ? [slotOrders[index]] : []
+    )
+    for (const [index, calendar] of ownCalendars.entries()) {
+      const requestedIndex = requestedOrder.get(calendar.id)
+      const sortOrder =
+        requestedIndex === undefined ? slotOrders[index] : selectedSlots[requestedIndex]
+      if (calendar.sortOrder !== sortOrder) calendarStore.patchCalendar(calendar.id, { sortOrder })
+    }
     onStoreMutated()
-    return { status: 200, body: { ok: true, calendars } }
+    return { status: 200, body: { ok: true, calendars: snapshot().calendars } }
   }
 
   const calMatch = p.match(/^\/api\/calendars\/([^/]+)(?:\/(events|import))?$/)
@@ -279,32 +366,51 @@ export async function handleApiRequest(
     const id = decodeURIComponent(calMatch[1])
     const sub = calMatch[2]
     if (!sub && (m === 'PATCH' || m === 'PUT')) {
-      const bodyObj = { ...((body ?? {}) as Record<string, unknown>) }
-      if (Object.prototype.hasOwnProperty.call(bodyObj, 'visible')) {
-        const wantVisible = bodyObj.visible !== false
-        calendarStore.setCalendarHiddenForLogin(loginId, id, !wantVisible)
-        delete bodyObj.visible
+      const current = findCalendar(id)
+      if (!current) return calendarNotFound()
+      const patch = { ...((body ?? {}) as Partial<CalendarRecord>) }
+      const hasVisibility = Object.prototype.hasOwnProperty.call(patch, 'visible')
+      const hidden = patch.visible === false
+      delete patch.visible
+      if (!asSuperAdmin) {
+        if (id === HOLIDAYS_KR_CALENDAR_ID) {
+          // The holidays eye toggle changes only the caller's preference, not the calendar.
+          if (!hasVisibility || Object.keys(patch).length > 0) return forbidden()
+        } else if (!memberOwnsCalendar(current)) {
+          return calendarNotFound()
+        }
+        delete patch.ownerLoginId
+        delete patch.ownerName
+        delete patch.owner
+        delete patch.dataKey
       }
-      const updated =
-        Object.keys(bodyObj).length > 0
-          ? calendarStore.patchCalendar(id, bodyObj as never)
-          : calendarStore.getSnapshot().calendars.find((c) => c.id === id)
-      if (!updated) return jsonError(404, '캘린더를 찾을 수 없습니다.')
+      const updated = Object.keys(patch).length > 0 ? calendarStore.patchCalendar(id, patch) : current
+      if (hasVisibility) calendarStore.setCalendarHiddenForLogin(loginId, id, hidden)
       onStoreMutated()
       const projected = snapshot().calendars.find((c) => c.id === id)
       return { status: 200, body: projected ?? updated }
     }
-    if (!sub && m === 'DELETE') {
-      calendarStore.deleteCalendar(id)
-      onStoreMutated()
-      return { status: 200, body: { ok: true } }
-    }
-    if (sub === 'events' && m === 'DELETE') {
-      calendarStore.clearCalendarEvents(id)
+    if ((!sub || sub === 'events') && m === 'DELETE') {
+      const denied = checkCalendarWrite(id)
+      if (denied) {
+        return !sub && asSuperAdmin && denied.status === 404
+          ? { status: 200, body: { ok: true } }
+          : denied
+      }
+      if (
+        !asSuperAdmin &&
+        calendarStore.peekSnapshot().events.some(
+          (event) => event.calendarId === id && !memberOwnsEventInOwnCalendar(event)
+        )
+      ) return forbidden()
+      if (sub) calendarStore.clearCalendarEvents(id)
+      else calendarStore.deleteCalendar(id)
       onStoreMutated()
       return { status: 200, body: { ok: true } }
     }
     if (sub === 'import' && m === 'POST') {
+      const denied = checkCalendarWrite(id)
+      if (denied) return denied
       const events = Array.isArray(body)
         ? body
         : Array.isArray((body as { events?: unknown[] })?.events)

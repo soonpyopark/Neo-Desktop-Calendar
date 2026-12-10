@@ -374,6 +374,7 @@ export class CalendarWebServer {
           res,
           path,
           auth: this.options.auth,
+          calendarStore: this.options.calendarStore,
           attachments: this.options.attachments,
           onStoreMutated
         })
