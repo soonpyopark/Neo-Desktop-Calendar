@@ -345,6 +345,13 @@ textarea {
   grid-column: 1 / -1;
 }
 
+/* Keep the brand and controls visible on tablet-sized calendar shells. */
+@container (max-width: 1024px) {
+  .app-chrome-header-title-slot {
+    display: none;
+  }
+}
+
 .neo-mdc-chrome.is-window-mode .app-chrome-drag {
   -webkit-app-region: drag;
   min-height: 36px;

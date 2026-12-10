@@ -128,7 +128,11 @@ export function AppChrome({
     >
       <div className="app-chrome-brand app-chrome-drag relative z-10 flex min-w-0 items-center whitespace-nowrap">
         <div className="app-chrome-brand-label flex min-w-0 items-baseline gap-1.5 text-[22px] tracking-tight text-gcal-muted">
-          <span>{APP_NAME}</span>{' '}
+          <span className="tracking-tighter">
+            {APP_NAME.split(/(\b[A-Z])/).map((part, index) =>
+              index % 2 === 0 ? part : <span key={index} className="text-gcal-heading">{part}</span>
+            )}
+          </span>{' '}
           <span className="shrink-0 text-xs font-medium tabular-nums">v{APP_VERSION}</span>
         </div>
       </div>

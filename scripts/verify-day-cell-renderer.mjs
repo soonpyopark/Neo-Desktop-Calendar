@@ -367,7 +367,7 @@ async function exerciseCollapsedHeader() {
       for (const width of [1660, 560, 320]) {
         f.resizeCalendar(width)
         await settle()
-        const [name, version] = brandLabel.querySelectorAll('span')
+        const [name, version] = brandLabel.children
         assert(name.textContent === 'Neo Desktop Calendar' && /^v\d+\.\d+\.\d+\.\d+$/.test(version.textContent),
           'folded header is missing the full app name or version')
         assert(name.scrollWidth <= name.clientWidth + 1 &&
@@ -485,6 +485,63 @@ async function exerciseHeaderSettings() {
   f.render('desktop', true)
   await settle()
   return 'Verified legacy title migration and two-way synchronization between settings and the header.'
+}
+
+async function exerciseResponsiveHeaderTitle(surface) {
+  const f = window.boundaryFixture
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 120))
+  const assert = (condition, message) => { if (!condition) throw Error(message) }
+  const action = (name) => document.querySelector(`[data-toolbar-action="${name}"]`)
+  const title = () => action('edit-header-title')
+  const showTitle = () => title()?.getBoundingClientRect().width > 0
+  const hasTitleZone = () => f.toolbarZones?.some((zone) => zone.action === 'edit-header-title')
+  const previous = f.readViewOptions(surface).headerTitle
+  const expected = { ...previous, enabled: true, text: '박순표의 캘린더' }
+  f.setViewOptions({ headerTitle: expected }, surface)
+  const saved = JSON.stringify(f.readViewOptions(surface).headerTitle)
+  const patchCount = f.settingsPatches.length
+  const modes = surface === 'native' ? [['window', false], ['desktop', true]] : [['window', false]]
+
+  for (const [mode, embedded] of modes) {
+    f.render(mode, embedded)
+    f.resizeCalendar(1200)
+    const wideTitleReady = () => showTitle() && title().textContent === expected.text && (!embedded || hasTitleZone())
+    for (let i = 0; i < 15 && !wideTitleReady(); i += 1) await settle()
+    assert(wideTitleReady(), `${surface}/${mode} wide header did not show the personal title or its hit zone`)
+    const [brandName, version] = document.querySelector('.app-chrome-brand-label').children
+    const brandStyle = getComputedStyle(brandName)
+    const versionStyle = getComputedStyle(version)
+    const initials = [...brandName.children]
+    assert(brandName.textContent === 'Neo Desktop Calendar' && brandStyle.color === versionStyle.color &&
+      initials.map((el) => el.textContent).join('') === 'NDC' &&
+      initials.every((el) => {
+        const style = getComputedStyle(el)
+        return style.color !== brandStyle.color && style.fontWeight === brandStyle.fontWeight
+      }), 'only N, D and C should use the higher-contrast color, without changing weight')
+    assert(parseFloat(brandStyle.letterSpacing) / parseFloat(brandStyle.fontSize) <
+      parseFloat(versionStyle.letterSpacing) / parseFloat(versionStyle.fontSize),
+    'brand name did not receive tighter tracking than the version')
+
+    for (const width of [1024, 768]) {
+      f.resizeCalendar(width)
+      await settle()
+      assert(!showTitle() && getComputedStyle(title().parentElement).display === 'none',
+        `personal title is visible at ${width}px`)
+      assert([brandName, version, action('prev-year'), action('auth-toggle')]
+        .every((el) => el.getBoundingClientRect().width > 0), `header controls or branding were hidden at ${width}px`)
+      if (embedded) assert(!hasTitleZone(), `WorkerW kept the hidden title hit zone at ${width}px`)
+    }
+
+    f.resizeCalendar(1200)
+    await settle()
+    assert(wideTitleReady(), 'widening the calendar did not restore the title and its hit zone')
+  }
+  assert(JSON.stringify(f.readViewOptions(surface).headerTitle) === saved && f.settingsPatches.length === patchCount,
+    'resizing changed the saved title preference')
+  f.setViewOptions({ headerTitle: previous }, surface)
+  f.resizeCalendar()
+  await settle()
+  return `Verified responsive ${surface} title visibility without changing the saved preference.`
 }
 
 async function exerciseSkinPresets() {
@@ -1180,6 +1237,9 @@ void app.whenReady().then(async () => {
     const headerSettings = await win.webContents.executeJavaScript(`(${exerciseHeaderSettings})()`)
     assert.match(headerSettings, /^Verified/)
     console.log(headerSettings)
+    const responsiveHeader = await win.webContents.executeJavaScript(`(${exerciseResponsiveHeaderTitle})('native')`)
+    assert.match(responsiveHeader, /^Verified/)
+    console.log(responsiveHeader)
     const presets = await win.webContents.executeJavaScript(`(${exerciseSkinPresets})()`)
     assert.match(presets, /^Verified/)
     console.log(presets)
@@ -1203,6 +1263,11 @@ void app.whenReady().then(async () => {
     console.log(palettes)
     await win.loadURL('http://127.0.0.1:5173/panel.html', { userAgent: browserUserAgent })
     await win.webContents.executeJavaScript(`(${mountFixture})('browser')`)
+    const responsiveBrowserHeader = await win.webContents.executeJavaScript(
+      `(${exerciseResponsiveHeaderTitle})('browser')`
+    )
+    assert.match(responsiveBrowserHeader, /^Verified/)
+    console.log(responsiveBrowserHeader)
     const browserReset = await win.webContents.executeJavaScript(`(${exerciseBrowserTextReset})()`)
     assert.match(browserReset, /^Verified/)
     console.log(browserReset)
