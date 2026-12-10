@@ -97,6 +97,24 @@ function createCaCertificate(): { certPem: string; keyPem: string } {
   }
 }
 
+/** forge's `keyIdentifier: true` hashes the cert being signed, not the issuer. */
+function caKeyIdentifierBytes(caCert: forge.pki.Certificate): string {
+  const ski = caCert.getExtension('subjectKeyIdentifier') as { subjectKeyIdentifier?: string } | null
+  if (ski?.subjectKeyIdentifier) return forge.util.hexToBytes(ski.subjectKeyIdentifier)
+  return caCert.generateSubjectKeyIdentifier().getBytes()
+}
+
+/** Windows and OpenSSL locate the issuer by AKI; older builds wrote the server's own key id. */
+function serverChainsToCa(serverCertPem: string, caCertPem: string): boolean {
+  try {
+    const server = new X509Certificate(serverCertPem)
+    const ca = new X509Certificate(caCertPem)
+    return server.checkIssued(ca) && server.verify(ca.publicKey)
+  } catch {
+    return false
+  }
+}
+
 function createServerCertificate(
   caCertPem: string,
   caKeyPem: string,
@@ -127,7 +145,7 @@ function createServerCertificate(
       )
     },
     { name: 'subjectKeyIdentifier' },
-    { name: 'authorityKeyIdentifier', keyIdentifier: true }
+    { name: 'authorityKeyIdentifier', keyIdentifier: caKeyIdentifierBytes(caCert) }
   ])
   cert.sign(caKey, forge.md.sha256.create())
   return {
@@ -177,7 +195,10 @@ export async function ensureTlsMaterial(options: {
   const ca = await ensureCa(root)
   const sans = desiredTlsSans(options.extraSans)
   const meta = readMeta(root)
-  const haveServer = existsSync(files.serverCert) && existsSync(files.serverKey)
+  const haveServer =
+    existsSync(files.serverCert) &&
+    existsSync(files.serverKey) &&
+    serverChainsToCa(readFileSync(files.serverCert, 'utf8'), ca.certPem)
   const needsNewServer = Boolean(options.forceServer) || !haveServer || !sansCover(sans, meta?.sans)
 
   if (needsNewServer) {
