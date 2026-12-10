@@ -52,6 +52,8 @@ export type MonthDayCellProps = {
   completedHidden?: boolean
   canEdit?: boolean
   tall?: boolean
+  /** Calendar-month padding is visually muted except in the four-week view. */
+  dimOutsideMonth?: boolean
   /** WorkerW embedded: day dblclick via main-process bridge, not renderer. */
   desktopEmbedded?: boolean
   themeEpoch?: number
@@ -80,6 +82,7 @@ export function MonthDayCell({
   completedHidden = false,
   canEdit = true,
   tall = false,
+  dimOutsideMonth = true,
   desktopEmbedded = false,
   themeEpoch = 0,
   onLoginRequired,
@@ -259,7 +262,7 @@ export function MonthDayCell({
         'interaction-ui',
         weekdayClass,
         isKrHoliday && 'holiday',
-        !cell.inMonth && 'other-month',
+        dimOutsideMonth && !cell.inMonth && 'other-month',
         cell.isToday && 'today',
         selected && 'selected',
         displayDayColor && 'has-day-color',
@@ -267,7 +270,7 @@ export function MonthDayCell({
       )}
       style={cellStyle}
       data-date-key={dayKey}
-      aria-current={cell.inMonth && cell.isToday ? 'date' : undefined}
+      aria-current={cell.isToday && (cell.inMonth || !dimOutsideMonth) ? 'date' : undefined}
       onClick={(event) => {
         if (!interactive) {
           onLoginRequired?.()

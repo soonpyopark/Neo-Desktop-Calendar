@@ -1,7 +1,7 @@
 /**
  * Exercise the real month grid and portrait preview with an isolated IPC recorder.
  * With the local Vite server running: npx --no-install electron scripts/verify-day-cell-renderer.mjs
- * Add --wrap-only to run only the event title wrapping checks.
+ * Add --wrap-only, --header-only, or --four-weeks-only to run a focused cross-surface check.
  */
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -37,19 +37,26 @@ async function mountFixture(surface = 'native') {
   const { skinPresetsFor } = await import(sharedUrl('./calendarSkin.ts'))
   const { DEFAULT_EVENT_TEXT_OPTIONS } = await import(sharedUrl('./eventLayoutMetrics.ts'))
   const hit = await import(gridSource.match(/from "([^"]*dayCellHitTest\.ts[^"]*)"/)[1])
+  const { getMonthWithMostVisibleDays } = await import('/src/lib/calendarUtils.ts')
   await import('/src/index.css')
   const NativeDate = Date
+  let today = [2026, 8, 15, 12]
   window.Date = class extends NativeDate {
-    constructor(...args) { super(...(args.length ? args : [2026, 8, 15, 12])) }
+    constructor(...args) { super(...(args.length ? args : today)) }
   }
   const store = createEmptySnapshot()
   store.settings.viewOptions.weekStartsOnSunday = true
+  // Keep the square, expanded layout for comparisons unrelated to install defaults.
+  store.settings.viewOptions.roundedCorners = false
+  store.settings.viewOptions.headerTitle.enabled = true
   store.settings.ownerName = 'fixture'
   const fixture = window.boundaryFixture = { opened: [], approved: [], zones: [], revision: 0, hit }
+  fixture.setToday = (year, month, day) => { today = [year, month - 1, day, 12] }
   fixture.applyThemeFromStoreSettings = applyThemeFromStoreSettings
   fixture.viewOptions = viewOptions
   fixture.skinPresetsFor = skinPresetsFor
   fixture.createEmptySnapshot = createEmptySnapshot
+  fixture.getMonthWithMostVisibleDays = getMonthWithMostVisibleDays
   fixture.defaultEventTextOptions = DEFAULT_EVENT_TEXT_OPTIONS
   fixture.settingsPatches = []
   fixture.logoutCalls = 0
@@ -113,6 +120,10 @@ async function mountFixture(surface = 'native') {
     },
     onToolbarClick: (callback) => {
       fixture.clickToolbar = (action) => callback({ action })
+      return noop
+    },
+    onQuickEditDeferred: (callback) => {
+      fixture.deferDay = (dateKey) => callback({ kind: 'detail', dateKey })
       return noop
     },
     confirmEmbeddedDayQuickEdit: (id) => fixture.approved.push(id),
@@ -434,7 +445,7 @@ async function exerciseHeaderSettings() {
   const assert = (condition, message) => { if (!condition) throw Error(message) }
   const { projectViewOptionsForClient, applyViewOptionsPatch } = f.viewOptions
   const settings = f.createEmptySnapshot().settings
-  const title = { ...settings.viewOptions.headerTitle, text: '나의 일정 📅', color: '#563a9e', fontSizePx: 23 }
+  const title = { ...settings.viewOptions.headerTitle, enabled: true, text: '나의 일정 📅', color: '#563a9e', fontSizePx: 23 }
   settings.viewOptionsBySurface = {
     native: { headerTitle: title, headerCollapsed: true },
     browser: { headerTitle: title, headerCollapsed: false }
@@ -522,6 +533,22 @@ async function exerciseResponsiveHeaderTitle(surface) {
       parseFloat(versionStyle.letterSpacing) / parseFloat(versionStyle.fontSize),
     'brand name did not receive tighter tracking than the version')
 
+    const root = document.documentElement
+    const wasDark = root.classList.contains('dark')
+    try {
+      for (const [dark, red] of [[false, 'rgb(165, 14, 14)'], [true, 'rgb(246, 174, 169)']]) {
+        root.classList.toggle('dark', dark)
+        const filledIconsAreRed = ['search', 'export', 'settings']
+          .every((name) => getComputedStyle(action(name).querySelector('path')).fill === red)
+        const portraitStroke = getComputedStyle(action('day-list-preview').querySelector('rect')).stroke
+        assert(filledIconsAreRed && portraitStroke === red &&
+          getComputedStyle(action('toggle-header').querySelector('svg')).color !== red,
+        'search, portrait, download, and settings glyphs should be red without recoloring the header toggle')
+      }
+    } finally {
+      root.classList.toggle('dark', wasDark)
+    }
+
     for (const width of [1024, 768]) {
       f.resizeCalendar(width)
       await settle()
@@ -541,7 +568,193 @@ async function exerciseResponsiveHeaderTitle(surface) {
   f.setViewOptions({ headerTitle: previous }, surface)
   f.resizeCalendar()
   await settle()
-  return `Verified responsive ${surface} title visibility without changing the saved preference.`
+  return `Verified ${surface} header title visibility and light/dark toolbar icon colors.`
+}
+
+async function exerciseFourWeekMonth(surface) {
+  const f = window.boundaryFixture
+  const assert = (condition, message) => { if (!condition) throw Error(message) }
+  const waitFor = async (condition, message) => {
+    for (let i = 0; i < 50 && !condition(); i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert(condition(), message)
+  }
+  const action = (name) => document.querySelector(`[data-toolbar-action="${name}"]`)
+  const checkbox = () => document.querySelector('.settings-panel-shell input[type="checkbox"][name="monthDisplayRange"]')
+  const body = () => document.querySelector('.month-view:not(.week-view) .month-body')
+  const rowStarts = () => {
+    const grid = body()
+    if (!grid) return []
+    const bounds = grid.getBoundingClientRect()
+    return [...grid.querySelectorAll('.month-week')].filter((row) => {
+      const rect = row.getBoundingClientRect()
+      return rect.top >= bounds.top - 2 && rect.bottom <= bounds.bottom + 2
+    }).map((row) => row.dataset.weekStart)
+  }
+  const firstRowHeight = () =>
+    body().querySelector(`[data-week-start="${rowStarts()[0]}"]`).getBoundingClientRect().height
+  const visibleDay = (key) => body()?.querySelector(`[data-date-key="${key}"]`)
+  const heading = () => document.querySelector('.header-period-row h1')
+  const periodTitle = () => heading()?.textContent
+  const hasZone = (key) => f.zones.some((zone) => zone.dateKey === key)
+  const hasActionZone = (id) => f.toolbarZones?.some((zone) => zone.action === id)
+  const prev = 'prev'
+  const next = 'next'
+  const ready = (start, count) => rowStarts().length === count && rowStarts()[0] === start
+  const otherSurface = surface === 'native' ? 'browser' : 'native'
+  const { projectViewOptionsForClient, applyViewOptionsPatch } = f.viewOptions
+  const legacy = f.createEmptySnapshot().settings
+  delete legacy.viewOptions.monthDisplayRange
+  const range = (store, client) => projectViewOptionsForClient(store, client).viewOptions.monthDisplayRange
+  assert(range(legacy, surface) === 'full-month', 'legacy settings must retain whole-month view')
+  const persisted = JSON.parse(JSON.stringify(applyViewOptionsPatch(legacy, { monthDisplayRange: 'four-weeks' }, surface)))
+  assert(range(persisted, surface) === 'four-weeks' && range(persisted, otherSurface) === 'full-month',
+    '4-week preference must round-trip on the selected surface only')
+  const decemberWindow = (first) => Array.from({ length: 28 }, (_, i) => ({ date: new Date(2026, 11, first + i) }))
+  const januaryWins = f.getMonthWithMostVisibleDays(decemberWindow(27), new Date(2026, 11, 1))
+  const decemberTie = f.getMonthWithMostVisibleDays(decemberWindow(18), new Date(2026, 11, 1))
+  assert(januaryWins.year === 2027 && januaryWins.month === 0 && decemberTie.year === 2026 && decemberTie.month === 11,
+    'visible-day counts must handle crossing the year and keep the anchor month in a tie')
+
+  f.render(surface === 'native' ? 'desktop' : 'window', false)
+  f.resizeCalendar(1660)
+  await waitFor(() => ready('2026-08-30', 5), 'default September should show the entire five-row month')
+  f.setEvents([{
+    id: 'outside-month', calendarId: 'fixture', title: 'Adjacent-month event',
+    allDay: true, startDate: '2026-08-30', endDate: '2026-08-30'
+  }])
+  const adjacentEvent = () => visibleDay('2026-08-30')?.querySelector('[data-event-id="outside-month"]')
+  await waitFor(() => adjacentEvent() && getComputedStyle(adjacentEvent()).opacity === '0.52' &&
+    periodTitle() === '2026년 9월' && action(prev).getAttribute('aria-label') === '이전 월',
+    'whole month should still mute adjacent-month dates and events')
+  const fullRowHeight = firstRowHeight()
+  action('settings').click()
+  await waitFor(() => checkbox()?.checked, 'whole month should be checked by default in settings')
+  const patchCount = f.settingsPatches.length
+  checkbox().click()
+  await waitFor(() => checkbox()?.checked === false && ready('2026-08-30', 4), 'unchecking did not enable four rows')
+  assert(f.settingsPatches.slice(patchCount).some((patch) =>
+    JSON.stringify(patch) === JSON.stringify({ viewOptions: { monthDisplayRange: 'four-weeks' } })),
+  'changing the range should patch only its own preference')
+  assert(f.readViewOptions(otherSurface).monthDisplayRange === 'full-month' &&
+    firstRowHeight() > fullRowHeight * 1.24, 'four rows should be taller and preserve the other surface')
+  assert(periodTitle() === '2026.8.30.~9.26.' && heading().getAttribute('aria-live') === 'polite' &&
+    !document.querySelector('.period-toolbar-lunar, [aria-label="월간 4주 탐색"]'),
+  'the date range should replace the month title, lunar caption, and separate week controls')
+  await waitFor(() => adjacentEvent() && getComputedStyle(adjacentEvent()).opacity === '1',
+    'four-week view should not fade adjacent-month events')
+  assert(!visibleDay('2026-08-30').classList.contains('other-month') &&
+    getComputedStyle(visibleDay('2026-08-30').querySelector('.solar')).color ===
+    getComputedStyle(visibleDay('2026-09-06').querySelector('.solar')).color,
+  'an adjacent Sunday should use the same date color as an in-month Sunday in four-week view')
+  document.querySelector('.settings-panel-shell [aria-label="설정 닫기"]').click()
+
+  const embedded = surface === 'native'
+  if (embedded) {
+    f.render('desktop', true)
+    await waitFor(() => hasActionZone(next) && hasActionZone(prev) && hasZone('2026-08-30') && hasZone('2026-09-01'),
+      'WorkerW missed initial four-week hit zones, including the previous month')
+    assert(!hasZone('2026-09-30'), 'WorkerW exposed a hidden date')
+  }
+  const press = (id) => embedded ? f.clickToolbar(id) : action(id).click()
+  for (const [id, label] of [[prev, '이전 주'], [next, '다음 주']]) {
+    const button = action(id)
+    assert(!button.disabled && button.querySelector('svg') && !button.textContent.trim() &&
+      button.getAttribute('aria-label') === label,
+      'week navigation should use accessible arrow-only buttons')
+  }
+  assert(!visibleDay('2026-09-30'), 'the initial viewport must not contain the last week')
+  press(next)
+  await waitFor(() => ready('2026-09-06', 4) && visibleDay('2026-09-30'), 'next must reveal the last week')
+  assert(!visibleDay('2026-09-01'), 'next retained a hidden date')
+  assert(periodTitle() === '2026.9.6.~10.3.' && !visibleDay('2026-10-01').classList.contains('other-month'),
+    'paging should update the displayed date range and keep next-month days at full contrast')
+  if (embedded) {
+    assert(hasActionZone(prev) && hasActionZone(next) && hasZone('2026-09-30') && !hasZone('2026-09-01'),
+      'WorkerW zones were not updated after paging')
+  }
+  f.resizeCalendar(840)
+  await waitFor(() => ready('2026-09-06', 4), 'resizing reset the four-week range')
+  f.resizeCalendar(1660)
+  press(next)
+  await waitFor(() => ready('2026-09-13', 4) && periodTitle() === '2026.9.13.~10.10.',
+    'next should continue past the old end-of-month bound')
+  press(prev)
+  await waitFor(() => ready('2026-09-06', 4), 'previous did not move back one week')
+  press(prev)
+  await waitFor(() => ready('2026-08-30', 4), 'previous did not return to the first four weeks')
+
+  press('prev')
+  await waitFor(() => ready('2026-08-23', 4) && visibleDay('2026-08-23'),
+    'the previous arrow should step one week and reveal the August dates a month jump could skip')
+  press(prev)
+  await waitFor(() => ready('2026-08-16', 4), 'previous should continue across the month boundary')
+  f.deferDay('2026-08-01')
+  await waitFor(() => ready('2026-07-26', 4), 'a direct date should reset the compact window')
+  press(next)
+  await waitFor(() => ready('2026-08-02', 4), 'six-row month should have a second shift')
+  press(next)
+  await waitFor(() => ready('2026-08-09', 4), 'six-row month should reach the final row')
+  assert(visibleDay('2026-08-31'), 'last date of a six-row month was never shown')
+
+  f.setToday(2026, 8, 31)
+  press(prev)
+  await waitFor(() => ready('2026-08-02', 4), 'previous week did not hide the last row')
+  press('today')
+  await waitFor(() => ready('2026-08-09', 4) && visibleDay('2026-08-31')?.classList.contains('today'),
+    'today should reveal the last week of the current month')
+  f.deferDay('2026-08-01')
+  await waitFor(() => ready('2026-07-26', 4) && visibleDay('2026-08-01'),
+    'direct date navigation should reveal the requested day even when today is in a later row')
+
+  f.setToday(2027, 1, 15)
+  press('today')
+  await waitFor(() => ready('2026-12-27', 4) && periodTitle() === '2026.12.27.~2027.1.23.',
+    'four-week header did not handle December–January')
+  press(next)
+  await waitFor(() => ready('2027-01-03', 4) && periodTitle() === '2027.1.3.~1.30.',
+    'paging into the new year should show the year once when both dates share it')
+
+  f.setToday(2026, 2, 15)
+  press('today')
+  await waitFor(() => ready('2026-02-01', 4) && periodTitle() === '2026.2.1.~2.28.',
+    'February should show its full range')
+  press(next)
+  await waitFor(() => ready('2026-02-08', 4) && periodTitle() === '2026.2.8.~3.7.',
+    'a month with exactly four rows must still allow continuous navigation')
+  press('view-week')
+  await waitFor(() => document.querySelector('.week-view .month-body')?.children.length === 1,
+    'four-week preference affected weekly view')
+  press('view-year')
+  await waitFor(() => document.querySelector('.year-view') && action(next).getAttribute('aria-label') === '다음 연도',
+    'four-week preference affected yearly view')
+  press('view-month')
+  f.setToday(2026, 9, 15)
+  press('today')
+  await waitFor(() => ready('2026-08-30', 4), 'returning to month view lost the four-week preference')
+  f.setViewOptions({ weekStartsOnSunday: false }, surface)
+  await waitFor(() => ready('2026-08-31', 4), 'four-week range ignored a Monday week start')
+  press(prev)
+  await waitFor(() => ready('2026-08-24', 4), 'previous did not move to the earlier Monday')
+  press(prev)
+  await waitFor(() => ready('2026-08-17', 4), 'previous did not reach a window dominated by August')
+
+  f.render(surface === 'native' ? 'desktop' : 'window', false)
+  f.setViewOptions({ weekStartsOnSunday: true }, surface)
+  action('settings').click()
+  await waitFor(() => checkbox()?.checked === false, 'settings lost the four-week selection')
+  checkbox().click()
+  await waitFor(() => ready('2026-07-26', 6) && periodTitle() === '2026년 8월' &&
+    action(next).getAttribute('aria-label') === '다음 월' && visibleDay('2026-07-26').classList.contains('other-month'),
+    'returning to whole month should show the month with the most previously visible days')
+  document.querySelector('.settings-panel-shell [aria-label="설정 닫기"]').click()
+  action('today').click()
+  f.setEvents([])
+  if (embedded) f.render('desktop', true)
+  f.resizeCalendar()
+  await waitFor(() => ready('2026-08-30', 5) && (!embedded || hasZone('2026-09-01')), 'fixture was not restored')
+  return `Verified ${surface} four-week date heading, continuous navigation, adjacent dates, and hit zones.`
 }
 
 async function exerciseSkinPresets() {
@@ -966,10 +1179,11 @@ async function exerciseBrowserTextReset() {
   }, 'browser')
   await waitFor(() => eventText() === '1.2,0.04em,1.08', 'browser did not render custom event text')
 
+  const patchCount = f.settingsPatches.length
   f.render('window', false, false)
   await waitFor(() => reset()?.disabled, 'browser guest should see a disabled reset')
   reset().click()
-  assert(f.settingsPatches.length === 0, 'browser guest reset should not patch settings')
+  assert(f.settingsPatches.length === patchCount, 'browser guest reset should not patch settings')
   f.render('window', false)
   await waitFor(() => reset() && !reset().disabled, 'browser member should see an enabled reset')
   assert(reset().getAttribute('aria-label') === '글자 모양 초기화' && reset().title.includes('자간·장평'),
@@ -980,9 +1194,9 @@ async function exerciseBrowserTextReset() {
   const defaults = f.defaultEventTextOptions
   const browserExpected = { ...f.readViewOptions('browser'), ...defaults }
   reset().click()
-  await waitFor(() => f.settingsPatches.length === 1 && !reset().disabled,
+  await waitFor(() => f.settingsPatches.length === patchCount + 1 && !reset().disabled,
     'browser text reset did not finish saving')
-  assert(asJson(f.settingsPatches[0]) === asJson({ viewOptions: defaults }),
+  assert(asJson(f.settingsPatches[patchCount]) === asJson({ viewOptions: defaults }),
     'browser reset should patch only the three event text preferences')
   await waitFor(() => eventText() === [defaults.eventDensity, `${defaults.eventLetterSpacing}em`,
     defaults.eventLetterWidth].join(), 'browser reset did not restore default event text')
@@ -1210,15 +1424,18 @@ void app.whenReady().then(async () => {
     webPreferences: { backgroundThrottling: false } })
   try {
     const browserUserAgent = win.webContents.getUserAgent().replace(/ Electron\/\S+/, '')
-    if (process.argv.includes('--wrap-only')) {
+    const focusedCheck = process.argv.includes('--wrap-only') ? exerciseEventTitleWrapping
+      : process.argv.includes('--header-only') ? exerciseResponsiveHeaderTitle
+        : process.argv.includes('--four-weeks-only') ? exerciseFourWeekMonth : null
+    if (focusedCheck) {
       for (const [surface, userAgent] of [['native', undefined], ['browser', browserUserAgent]]) {
         await win.loadURL('http://127.0.0.1:5173/panel.html', userAgent ? { userAgent } : undefined)
         await win.webContents.executeJavaScript(`(${mountFixture})(${JSON.stringify(surface)})`)
-        const wrapping = await win.webContents.executeJavaScript(
-          `(${exerciseEventTitleWrapping})(${JSON.stringify(surface)})`
+        const result = await win.webContents.executeJavaScript(
+          `(${focusedCheck})(${JSON.stringify(surface)})`
         )
-        assert.match(wrapping, /^Verified/)
-        console.log(wrapping)
+        assert.match(result, /^Verified/)
+        console.log(result)
       }
       app.exit(0)
       return
@@ -1240,6 +1457,9 @@ void app.whenReady().then(async () => {
     const responsiveHeader = await win.webContents.executeJavaScript(`(${exerciseResponsiveHeaderTitle})('native')`)
     assert.match(responsiveHeader, /^Verified/)
     console.log(responsiveHeader)
+    const fourWeekMonth = await win.webContents.executeJavaScript(`(${exerciseFourWeekMonth})('native')`)
+    assert.match(fourWeekMonth, /^Verified/)
+    console.log(fourWeekMonth)
     const presets = await win.webContents.executeJavaScript(`(${exerciseSkinPresets})()`)
     assert.match(presets, /^Verified/)
     console.log(presets)
@@ -1268,6 +1488,9 @@ void app.whenReady().then(async () => {
     )
     assert.match(responsiveBrowserHeader, /^Verified/)
     console.log(responsiveBrowserHeader)
+    const fourWeekBrowserMonth = await win.webContents.executeJavaScript(`(${exerciseFourWeekMonth})('browser')`)
+    assert.match(fourWeekBrowserMonth, /^Verified/)
+    console.log(fourWeekBrowserMonth)
     const browserReset = await win.webContents.executeJavaScript(`(${exerciseBrowserTextReset})()`)
     assert.match(browserReset, /^Verified/)
     console.log(browserReset)

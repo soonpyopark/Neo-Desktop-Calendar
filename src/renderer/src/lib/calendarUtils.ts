@@ -86,6 +86,28 @@ export function getWeekDisplayMonth(week: Array<{ date: Date }>): { year: number
   return { year, month: month + 1 }
 }
 
+/** Active month for a rolling range, keeping the anchor in a tie. Month is zero-based. */
+export function getMonthWithMostVisibleDays(
+  days: ReadonlyArray<{ date: Date }>,
+  anchor: Date
+): { year: number; month: number } {
+  const monthIndex = (date: Date): number => date.getFullYear() * 12 + date.getMonth()
+  const counts = new Map<number, number>()
+  for (const { date } of days) {
+    const key = monthIndex(date)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  let winner = monthIndex(anchor)
+  let mostDays = counts.get(winner) ?? 0
+  for (const [key, count] of counts) {
+    if (count <= mostDays) continue
+    winner = key
+    mostDays = count
+  }
+  const year = Math.floor(winner / 12)
+  return { year, month: winner - year * 12 }
+}
+
 export function getWeekStartContainingMonth(
   year: number,
   month: number,

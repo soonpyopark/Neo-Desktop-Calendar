@@ -1,5 +1,6 @@
 import type {
   ClientSurface,
+  MonthDisplayRange,
   StoreSettings,
   StoreSettingsPatch,
   SurfaceViewOptions,
@@ -21,6 +22,7 @@ export const SURFACE_SCOPED_VIEW_OPTION_KEYS = [
   'weekStartsOnSunday',
   'roundedCorners',
   'headerTitle',
+  'monthDisplayRange',
   'dayListSortDesc',
   'wrapEventTitles',
   'eventDensity',
@@ -43,6 +45,10 @@ export function normalizeClientSurface(surface?: string | null): ClientSurface {
   return surface === 'browser' ? 'browser' : 'native'
 }
 
+function normalizeMonthDisplayRange(value: unknown): MonthDisplayRange {
+  return value === 'four-weeks' ? 'four-weeks' : 'full-month'
+}
+
 function pickSurfaceOptions(source: Partial<ViewOptions> | null | undefined): SurfaceViewOptions {
   const s = source ?? {}
   return {
@@ -50,6 +56,7 @@ function pickSurfaceOptions(source: Partial<ViewOptions> | null | undefined): Su
     weekStartsOnSunday: s.weekStartsOnSunday !== false,
     roundedCorners: Boolean(s.roundedCorners),
     headerTitle: normalizeHeaderTitle(s.headerTitle),
+    monthDisplayRange: normalizeMonthDisplayRange(s.monthDisplayRange),
     dayListSortDesc: s.dayListSortDesc !== false,
     wrapEventTitles: s.wrapEventTitles !== false,
     eventDensity: normalizeEventDensity(s.eventDensity),
@@ -137,6 +144,8 @@ export function applyViewOptionsPatch(
     if (!Object.prototype.hasOwnProperty.call(patch, key)) continue
     if (key === 'headerTitle') {
       ;(bySurface[surf] as Record<string, unknown>)[key] = normalizeHeaderTitle(patch.headerTitle)
+    } else if (key === 'monthDisplayRange') {
+      ;(bySurface[surf] as Record<string, unknown>)[key] = normalizeMonthDisplayRange(patch.monthDisplayRange)
     } else if (key === 'eventDensity') {
       ;(bySurface[surf] as Record<string, unknown>)[key] = normalizeEventDensity(
         patch.eventDensity

@@ -141,6 +141,8 @@ export type SyncHolidaysResult = {
 /** Electron shell vs LAN/browser editor (MDC ClientSurface). */
 export type ClientSurface = 'native' | 'browser'
 
+export type MonthDisplayRange = 'full-month' | 'four-weeks'
+
 /** Custom label between app logo and search in the header chrome. */
 export type HeaderTitleOptions = {
   enabled: boolean
@@ -153,10 +155,12 @@ export type HeaderTitleOptions = {
 export type SurfaceViewOptions = {
   showWeekNumbers: boolean
   weekStartsOnSunday: boolean
-  /** Neo chrome: rounded shell/header/footer. Default off for new installs. */
+  /** Neo chrome: rounded shell/header/footer. Default on for new installs. */
   roundedCorners: boolean
   /** Optional personal calendar name in the header (between logo and search). */
   headerTitle: HeaderTitleOptions
+  /** Show the whole month or four taller week rows with in-month navigation. */
+  monthDisplayRange: MonthDisplayRange
   /**
    * 세로보기: date rows newest-first (말일 → 1일). When false, 1일 → 말일.
    * Default true for new installs / missing key.

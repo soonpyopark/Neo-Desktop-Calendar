@@ -549,6 +549,19 @@ textarea {
   height: 16px;
 }
 
+.header-period-row :is(
+  [data-toolbar-action='search'],
+  [data-toolbar-action='day-list-preview'],
+  [data-toolbar-action='export'],
+  [data-toolbar-action='settings']
+) svg {
+  color: var(--neo-header-feature-icon-red, #a50e0e);
+}
+
+.dark .header-period-row {
+  --neo-header-feature-icon-red: #f6aea9;
+}
+
 /* MDC SiteLink — footer URL (text-xs / muted → blue underline on hover). */
 .site-link {
   font-size: 0.75rem;

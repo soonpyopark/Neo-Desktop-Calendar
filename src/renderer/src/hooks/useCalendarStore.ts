@@ -669,6 +669,7 @@ export function useCalendarStore(): UseCalendarStoreResult {
     async (patch: StoreSettingsPatch) => {
       const previousHeaderTitle = storeRef.current?.settings.viewOptions.headerTitle
       const previousWrapEventTitles = storeRef.current?.settings.viewOptions.wrapEventTitles !== false
+      const previousMonthDisplayRange = storeRef.current.settings.viewOptions.monthDisplayRange ?? 'full-month'
       // Optimistic: day cell colors should paint before IPC/refresh round-trip
       // (desktop mode store-changed used to briefly revert the tint).
       if (patch.dayColors) {
@@ -726,14 +727,17 @@ export function useCalendarStore(): UseCalendarStoreResult {
       } catch (error) {
         const failedTitle = patch.viewOptions?.headerTitle
         const failedWrap = patch.viewOptions?.wrapEventTitles
-        if (failedTitle || failedWrap !== undefined) {
+        const failedMonthRange = patch.viewOptions?.monthDisplayRange
+        if (failedTitle || failedWrap !== undefined || failedMonthRange !== undefined) {
           setStore((current) => {
             const options = current.settings.viewOptions
             const restoreTitle = failedTitle && previousHeaderTitle &&
               failedTitle !== previousHeaderTitle && options.headerTitle === failedTitle
             const restoreWrap = failedWrap !== undefined &&
               failedWrap !== previousWrapEventTitles && options.wrapEventTitles === failedWrap
-            if (!restoreTitle && !restoreWrap) return current
+            const restoreMonthRange = failedMonthRange !== undefined &&
+              failedMonthRange !== previousMonthDisplayRange && options.monthDisplayRange === failedMonthRange
+            if (!restoreTitle && !restoreWrap && !restoreMonthRange) return current
             const next = {
               ...current,
               settings: {
@@ -741,7 +745,8 @@ export function useCalendarStore(): UseCalendarStoreResult {
                 viewOptions: {
                   ...options,
                   ...(restoreTitle ? { headerTitle: previousHeaderTitle } : {}),
-                  ...(restoreWrap ? { wrapEventTitles: previousWrapEventTitles } : {})
+                  ...(restoreWrap ? { wrapEventTitles: previousWrapEventTitles } : {}),
+                  ...(restoreMonthRange ? { monthDisplayRange: previousMonthDisplayRange } : {})
                 }
               }
             }

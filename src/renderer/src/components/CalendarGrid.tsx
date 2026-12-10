@@ -7,7 +7,8 @@ import {
   useState,
   type CSSProperties,
   type MouseEvent,
-  type ReactElement
+  type ReactElement,
+  type SetStateAction
 } from 'react'
 import { InteractionUI } from './InteractionUI'
 import { useAppDialog } from './AppDialogProvider'
@@ -16,6 +17,7 @@ import { DayQuickEditPopover, type AnchorRect, QUICK_EDIT_YEAR_MIN_BODY } from '
 import { getLunarMonthLabel } from '../lib/lunar'
 import {
   generateWeekRange,
+  getMonthWithMostVisibleDays,
   getWeeksInMonth
 } from '../lib/calendarUtils'
 import { useMonthWeekScroll } from '../hooks/useMonthWeekScroll.js'
@@ -192,6 +194,7 @@ const LOGIN_REQUIRED_TITLE = '로그인 후 사용할 수 있습니다'
 const LOGIN_MUTED_CLASS = 'cursor-not-allowed opacity-40'
 
 const WEEKDAYS_KO = ['일', '월', '화', '수', '목', '금', '토'] as const
+const COMPACT_MONTH_WEEKS = 4
 const PERIOD_TOOLBAR_ACTION_ID_SET = new Set<string>([
   ...Object.values(PERIOD_TOOLBAR_ACTIONS),
   ...YEAR_MONTH_OPEN_ACTIONS
@@ -259,6 +262,33 @@ function addDays(date: Date, delta: number): Date {
   return d
 }
 
+type CalendarViewAnchor = {
+  date: Date
+  requestedDate?: boolean
+  compactStart?: { date: Date; weekStartsOn: 0 | 1 }
+}
+
+function getCompactMonthStart(anchor: CalendarViewAnchor, weekStartsOn: 0 | 1, now: Date): Date {
+  if (anchor.compactStart?.weekStartsOn === weekStartsOn) return anchor.compactStart.date
+
+  const { date, requestedDate } = anchor
+  const year = date.getFullYear()
+  const month = date.getMonth()
+  const first = new Date(year, month, 1)
+  const day = !requestedDate && date.getDate() === 1 && now.getFullYear() === year && now.getMonth() === month
+    ? now.getDate() : date.getDate()
+  const firstDayOffset = (first.getDay() - weekStartsOn + 7) % 7
+  const weekOffset = Math.max(0, Math.floor((firstDayOffset + day - 1) / 7) - COMPACT_MONTH_WEEKS + 1)
+  return addDays(startOfWeek(first, weekStartsOn), weekOffset * 7)
+}
+
+function formatCompactMonthTitle(start: Date, end: Date): string {
+  const startYear = start.getFullYear()
+  const endYear = end.getFullYear()
+  return `${startYear}.${start.getMonth() + 1}.${start.getDate()}.~` +
+    `${startYear === endYear ? '' : `${endYear}.`}${end.getMonth() + 1}.${end.getDate()}.`
+}
+
 function formatWeekTitle(anchor: Date, weekStartsOn: 0 | 1 = 0): string {
   const start = startOfWeek(anchor, weekStartsOn)
   const end = addDays(start, 6)
@@ -290,10 +320,9 @@ type DayCell = {
 function mapWeekToDayCells(
   week: Array<{ date: Date }>,
   displayYear: number,
-  displayMonth: number
+  displayMonth: number,
+  todayKey: string
 ): DayCell[] {
-  const today = new Date()
-  const todayKey = toDateKey(today.getFullYear(), today.getMonth(), today.getDate())
   return week.map(({ date }) => {
     const y = date.getFullYear()
     const m = date.getMonth()
@@ -504,7 +533,15 @@ export function CalendarGrid({
   } = useCalendarStore()
 
   const [viewMode, setViewMode] = useState<ViewMode>('month')
-  const [viewDate, setViewDate] = useState(() => new Date(now.getFullYear(), now.getMonth(), now.getDate()))
+  const [viewAnchor, setViewAnchor] = useState<CalendarViewAnchor>(() => ({
+    date: new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  }))
+  const viewDate = viewAnchor.date
+  const setViewDate = useCallback((update: SetStateAction<Date>): void => {
+    setViewAnchor((previous) => ({
+      date: typeof update === 'function' ? update(previous.date) : update
+    }))
+  }, [])
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [dayListPreviewOpen, setDayListPreviewOpen] = useState(false)
@@ -616,6 +653,7 @@ export function CalendarGrid({
   const [displayOptionsOpen, setDisplayOptionsOpen] = useState(false)
 
   const monthBodyRef = useRef<HTMLDivElement | null>(null)
+  const fullMonthBodyRef = useRef<HTMLDivElement | null>(null)
   const yearBodyRef = useRef<HTMLDivElement | null>(null)
   const dayGridScrollEpoch = useRef(0)
   const dayZoneSnapshot = useRef({ revision: 0, signature: '', stamp: '' })
@@ -780,6 +818,34 @@ export function CalendarGrid({
   const weekStartsOn: 0 | 1 =
     settings?.weekStartsOn ?? (store.settings.viewOptions.weekStartsOnSunday === false ? 1 : 0)
 
+  const year = viewDate.getFullYear()
+  const month = viewDate.getMonth()
+  const compactMonthPreference = store.settings.viewOptions.monthDisplayRange === 'four-weeks'
+  const fourWeekMonth = viewMode === 'month' && compactMonthPreference
+  const monthWeekCount = getWeeksInMonth(year, month, weekStartsOn)
+  const compactStart = fourWeekMonth ? getCompactMonthStart(viewAnchor, weekStartsOn, now) : null
+  const compactEnd = compactStart ? addDays(compactStart, COMPACT_MONTH_WEEKS * 7 - 1) : null
+  const compactStartKey = compactStart
+    ? toDateKey(compactStart.getFullYear(), compactStart.getMonth(), compactStart.getDate()) : null
+  const compactEndKey = compactEnd
+    ? toDateKey(compactEnd.getFullYear(), compactEnd.getMonth(), compactEnd.getDate()) : null
+
+  const setMonthBody = useCallback((element: HTMLDivElement | null): void => {
+    monthBodyRef.current = element
+    fullMonthBodyRef.current = fourWeekMonth ? null : element
+  }, [fourWeekMonth])
+
+  useEffect(() => {
+    if (!compactMonthPreference) {
+      setViewAnchor((previous) => previous.compactStart ? { date: previous.date } : previous)
+    }
+  }, [compactMonthPreference])
+
+  // Search and deferred quick edits may target a date outside the first four rows.
+  const revealMonthDate = useCallback((date: Date): void => {
+    setViewAnchor({ date, requestedDate: true })
+  }, [])
+
   const openSearch = useCallback((): void => {
     if (isBrowserNeoCalendarHost() || !floatingPanels) {
       setSearchOpen((open) => {
@@ -817,7 +883,7 @@ export function CalendarGrid({
     setSettingsOpen(true)
   }, [floatingPanels, openEmbeddedPanel, requireEdit, settingsOpen])
 
-  const dayViewKey = `${viewMode}:${viewDate.getTime()}:${weekStartsOn}`
+  const dayViewKey = `${viewMode}:${viewDate.getTime()}:${weekStartsOn}:${compactStartKey ?? 'all'}`
   const dayViewKeyRef = useRef(dayViewKey)
   dayViewKeyRef.current = dayViewKey
 
@@ -1127,9 +1193,6 @@ export function CalendarGrid({
     storedHeaderCollapsed,
     guestHeaderCollapsed
   ])
-  const year = viewDate.getFullYear()
-  const month = viewDate.getMonth()
-
   const openDayListPreview = useCallback((): void => {
     if (!requireEdit()) return
     if (isBrowserNeoCalendarHost() || !floatingPanels) {
@@ -1201,10 +1264,6 @@ export function CalendarGrid({
     return [...WEEKDAYS_KO]
   }, [weekStartsOn])
 
-  const monthWeeks = useMemo(
-    () => buildMonthWeeks(year, month, weekStartsOn),
-    [year, month, weekStartsOn]
-  )
   const weekDays = useMemo(() => buildWeekDays(viewDate, weekStartsOn), [viewDate, weekStartsOn])
 
   const viewDateRef = useRef(viewDate)
@@ -1231,10 +1290,16 @@ export function CalendarGrid({
   const weekRangeAnchor = useMemo(() => new Date(year, month, 1), [year, month])
 
   /** MDC infinite buffer (~113 weeks) mapped to DayCells for the header month. */
+  const todayKey = toDateKey(now.getFullYear(), now.getMonth(), now.getDate())
   const scrollWeeks = useMemo(() => {
     const raw = generateWeekRange(weekRangeAnchor, weekStartsOn, WEEKS_BEFORE, WEEKS_AFTER)
-    return raw.map((week) => mapWeekToDayCells(week, year, month))
-  }, [weekRangeAnchor, weekStartsOn, year, month])
+    return raw.map((week) => mapWeekToDayCells(week, year, month, todayKey))
+  }, [weekRangeAnchor, weekStartsOn, year, month, todayKey])
+  // Only mount the four visible rows so hidden dates cannot receive focus or WorkerW hits.
+  const monthWeeks = compactStart
+    ? generateWeekRange(compactStart, weekStartsOn, 0, COMPACT_MONTH_WEEKS - 1)
+      .map((week) => mapWeekToDayCells(week, year, month, todayKey))
+    : scrollWeeks
 
   useEffect(() => {
     if (viewMode === 'year') {
@@ -1249,7 +1314,7 @@ export function CalendarGrid({
   }, [viewMode, year, scrollWeeks, setEventRange])
 
   const effectiveWeeksInViewport =
-    viewMode === 'week' ? 1 : viewMode === 'month' ? getWeeksInMonth(year, month, weekStartsOn) : 0
+    viewMode === 'week' ? 1 : fourWeekMonth ? COMPACT_MONTH_WEEKS : viewMode === 'month' ? monthWeekCount : 0
 
   /** MDC: row height ÷ weeks → how many bars fit before "더보기". */
   const eventLayout = useMaxVisibleEvents(
@@ -1307,7 +1372,7 @@ export function CalendarGrid({
     scrollToMonth,
     consumeSkipScroll
   } = useMonthWeekScroll({
-    scrollRef: monthBodyRef,
+    scrollRef: fullMonthBodyRef,
     weeks: scrollWeeks,
     weeksInViewport: effectiveWeeksInViewport,
     onVisibleMonthChange: (nextYear: number, nextMonth1: number) => {
@@ -1328,6 +1393,11 @@ export function CalendarGrid({
   useLayoutEffect(() => {
     if (viewMode !== 'month') {
       prevViewModeForAlignRef.current = viewMode
+      return
+    }
+    if (fourWeekMonth) {
+      // Re-pin to day 1 when returning to the whole month.
+      prevViewMonthRef.current = ''
       return
     }
 
@@ -1366,6 +1436,7 @@ export function CalendarGrid({
     }
   }, [
     viewMode,
+    fourWeekMonth,
     year,
     month,
     weekStartsOn,
@@ -1379,8 +1450,7 @@ export function CalendarGrid({
   // old pixels, so rows sit off the week grid until 「오늘」 re-pins. Re-pin the
   // header month (not today) whenever the month body size actually changes.
   useEffect(() => {
-    if (viewMode !== 'month') return undefined
-    const container = monthBodyRef.current
+    const container = fullMonthBodyRef.current
     if (!container || typeof ResizeObserver === 'undefined') return undefined
 
     let raf = 0
@@ -1389,7 +1459,7 @@ export function CalendarGrid({
 
     const realign = (): void => {
       raf = 0
-      const el = monthBodyRef.current
+      const el = fullMonthBodyRef.current
       if (!el) return
       const h = el.clientHeight
       const w = el.clientWidth
@@ -1418,7 +1488,7 @@ export function CalendarGrid({
       window.visualViewport?.removeEventListener('resize', schedule)
       if (raf) window.cancelAnimationFrame(raf)
     }
-  }, [viewMode, weekStartsOn, consumeSkipScroll])
+  }, [viewMode, fourWeekMonth, weekStartsOn, consumeSkipScroll])
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>()
@@ -1450,7 +1520,10 @@ export function CalendarGrid({
       ? `${year}년`
       : viewMode === 'week'
         ? formatWeekTitle(viewDate, weekStartsOn)
-        : `${year}년 ${month + 1}월`
+        : compactStart && compactEnd
+          ? formatCompactMonthTitle(compactStart, compactEnd)
+          : `${year}년 ${month + 1}월`
+  const periodUnit = viewMode === 'year' ? '연도' : viewMode === 'week' || fourWeekMonth ? '주' : '월'
 
   const closeOverlays = useCallback((): void => {
     setQuickEdit(null)
@@ -1571,10 +1644,25 @@ export function CalendarGrid({
     setQuickEdit(null)
   }
 
+  const shiftMonthWeekWindow = (delta: -1 | 1): void => {
+    setViewAnchor((previous) => {
+      const start = addDays(getCompactMonthStart(previous, weekStartsOn, now), delta * 7)
+      const weeks = generateWeekRange(start, weekStartsOn, 0, COMPACT_MONTH_WEEKS - 1)
+      // Keep year jumps, exports, and returning to whole-month view on the month most visible here.
+      const displayMonth = getMonthWithMostVisibleDays(weeks.flat(), previous.date)
+      return {
+        date: new Date(displayMonth.year, displayMonth.month, 1),
+        compactStart: { date: start, weekStartsOn }
+      }
+    })
+    setQuickEdit(null)
+  }
+
   const onPrev = (): void => {
     if (!requireEdit()) return
     if (viewMode === 'year') shiftYear(-1)
     else if (viewMode === 'week') shiftWeek(-1)
+    else if (fourWeekMonth) shiftMonthWeekWindow(-1)
     else shiftMonth(-1)
   }
 
@@ -1582,6 +1670,7 @@ export function CalendarGrid({
     if (!requireEdit()) return
     if (viewMode === 'year') shiftYear(1)
     else if (viewMode === 'week') shiftWeek(1)
+    else if (fourWeekMonth) shiftMonthWeekWindow(1)
     else shiftMonth(1)
   }
 
@@ -1597,8 +1686,9 @@ export function CalendarGrid({
     }
     setSelectedKey(toDateKey(d.getFullYear(), d.getMonth(), d.getDate()))
     setQuickEdit(null)
-    // Force month-body realign even when year/month did not change (same as MDC token).
-    if (viewMode === 'month') {
+    // The compact viewport derives its first row from the new today anchor.
+    // The whole-month viewport needs a re-pin even when the month did not change.
+    if (viewMode === 'month' && !fourWeekMonth) {
       prevViewMonthRef.current = ''
       scrollToMonthRef.current(d.getFullYear(), d.getMonth(), weekStartsOn, 'auto')
     }
@@ -1610,8 +1700,11 @@ export function CalendarGrid({
     if (nextMode === 'month' || nextMode === 'year') {
       setViewDate((prev) => new Date(prev.getFullYear(), prev.getMonth(), 1))
     } else if (nextMode === 'week') {
-      const fromSelected = selectedKey ? parseDateKeyLocal(selectedKey) : null
-      const anchor = fromSelected ?? viewDateRef.current
+      const selectedInView = selectedKey && (
+        !compactStartKey || (compactEndKey && selectedKey >= compactStartKey && selectedKey <= compactEndKey)
+      )
+      const fromSelected = selectedInView ? parseDateKeyLocal(selectedKey) : null
+      const anchor = fromSelected ?? (compactStart ? addDays(compactStart, 13) : viewDateRef.current)
       setViewDate(new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate()))
     }
     setViewMode(nextMode)
@@ -2210,7 +2303,7 @@ export function CalendarGrid({
     if (!requireEdit()) return
     void ensureEvent(event.id)
     // Keep search open; detail opens at the click pointer.
-    setViewDate(date)
+    revealMonthDate(date)
     setSelectedKey(dayKey)
     setViewMode('month')
     openEventDetail(event, { x: clientX, y: clientY }, {
@@ -2234,7 +2327,7 @@ export function CalendarGrid({
     screenY: number
   }): Promise<void> => {
     if (!requireEdit()) return
-    setViewDate(date)
+    revealMonthDate(date)
     setSelectedKey(dayKey)
     setViewMode('month')
     const master = (await ensureEvent(event.id)) ?? findMasterEvent(event)
@@ -2351,7 +2444,7 @@ export function CalendarGrid({
       const date =
         parseDateKeyLocal(payload.dateKey) ?? parseDateKey(payload.dateKey)
       if (date) {
-        setViewDate(date)
+        revealMonthDate(date)
         setSelectedKey(payload.dateKey)
       }
       if (payload.kind === 'editor') {
@@ -2371,7 +2464,7 @@ export function CalendarGrid({
         }
       }
     })
-  }, [])
+  }, [revealMonthDate])
 
   const handleScopeSelect = async (scope: 'single' | 'following' | 'all'): Promise<void> => {
     const dialogMode = scopeDialog?.mode
@@ -2525,8 +2618,8 @@ export function CalendarGrid({
   }
 
   const lunarMonthLabel = useMemo(
-    () => (viewMode === 'month' ? getLunarMonthLabel(year, month + 1) : null),
-    [viewMode, year, month]
+    () => (viewMode === 'month' && !fourWeekMonth ? getLunarMonthLabel(year, month + 1) : null),
+    [viewMode, fourWeekMonth, year, month]
   )
 
   const renderDayCell = (cell: DayCell, options?: { tall?: boolean }): ReactElement => {
@@ -2548,6 +2641,7 @@ export function CalendarGrid({
         completedHidden={completedHidden}
         canEdit={canEdit}
         tall={options?.tall}
+        dimOutsideMonth={!fourWeekMonth}
         desktopEmbedded={embedded}
         themeEpoch={themeEpoch}
         onLoginRequired={promptLogin}
@@ -2827,24 +2921,14 @@ export function CalendarGrid({
               captureOnHover={captureToolbarOnHover}
               data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.prev}
               onClick={onPrev}
-              aria-label={
-                viewMode === 'year' ? '이전 연도' : viewMode === 'week' ? '이전 주' : '이전 월'
-              }
-              title={
-                !canEdit
-                  ? LOGIN_REQUIRED_TITLE
-                  : viewMode === 'year'
-                    ? '이전 연도'
-                    : viewMode === 'week'
-                      ? '이전 주'
-                      : '이전 월'
-              }
+              aria-label={`이전 ${periodUnit}`}
+              title={!canEdit ? LOGIN_REQUIRED_TITLE : `이전 ${periodUnit}`}
             >
               <ChevronLeftIcon />
             </InteractionUI>
 
             <div className="mx-1 flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
-              <h1 className={periodTitleClass}>
+              <h1 className={cn(periodTitleClass, fourWeekMonth && 'tabular-nums')} aria-live={fourWeekMonth ? 'polite' : undefined}>
                 {periodTitle}
               </h1>
               {lunarMonthLabel ? (
@@ -2863,18 +2947,8 @@ export function CalendarGrid({
               captureOnHover={captureToolbarOnHover}
               data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.next}
               onClick={onNext}
-              aria-label={
-                viewMode === 'year' ? '다음 연도' : viewMode === 'week' ? '다음 주' : '다음 월'
-              }
-              title={
-                !canEdit
-                  ? LOGIN_REQUIRED_TITLE
-                  : viewMode === 'year'
-                    ? '다음 연도'
-                    : viewMode === 'week'
-                      ? '다음 주'
-                      : '다음 월'
-              }
+              aria-label={`다음 ${periodUnit}`}
+              title={!canEdit ? LOGIN_REQUIRED_TITLE : `다음 ${periodUnit}`}
             >
               <ChevronRightIcon />
             </InteractionUI>
@@ -3426,15 +3500,15 @@ export function CalendarGrid({
               </div>
             ))}
           </div>
-          <div ref={monthBodyRef} className="month-body">
-            {scrollWeeks.map((week) => {
+          <div ref={setMonthBody} className="month-body">
+            {monthWeeks.map((week) => {
               const weekStartKey = toWeekStartKey(week)
               return (
                 <div
                   key={weekStartKey}
                   className="month-week"
                   data-week-start={weekStartKey}
-                  ref={(node) => setWeekRef(weekStartKey, node)}
+                  ref={fourWeekMonth ? undefined : (node) => setWeekRef(weekStartKey, node)}
                 >
                   {showWeekNumbers ? (
                     <div className="week-number" title={`${getWeekNumber(week[0].date)}주`}>

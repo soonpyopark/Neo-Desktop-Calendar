@@ -114,8 +114,9 @@ export function createDefaultSettings(): StoreSettings {
     viewOptions: {
       showWeekNumbers: true,
       weekStartsOnSunday: true,
-      roundedCorners: false,
-      headerTitle: { ...DEFAULT_HEADER_TITLE },
+      roundedCorners: true,
+      headerTitle: { ...DEFAULT_HEADER_TITLE, enabled: false },
+      monthDisplayRange: 'full-month',
       dayListSortDesc: true,
       wrapEventTitles: true,
       ...DEFAULT_EVENT_TEXT_OPTIONS,

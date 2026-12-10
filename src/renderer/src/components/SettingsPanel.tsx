@@ -354,6 +354,23 @@ function ViewOptionsPanel({
             <span className="text-gcal-muted"> (월간·주간 보기에서 긴 제목을 여러 줄로 표시)</span>
           </span>
         </label>
+        <label className="flex items-center gap-2.5 text-sm text-gcal-body">
+          <input
+            type="checkbox"
+            name="monthDisplayRange"
+            checked={vo.monthDisplayRange !== 'four-weeks'}
+            onChange={(e) => {
+              const monthDisplayRange = e.target.checked ? 'full-month' : 'four-weeks'
+              void onPatchStore({ viewOptions: { monthDisplayRange } }).catch(async (error) => {
+                await alert(error instanceof Error ? error.message : '월간 표시 범위를 저장하지 못했습니다.')
+              })
+            }}
+          />
+          <span>
+            월간 보기에서 한 달 전체 표시
+            <span className="text-gcal-muted"> (해제하면 4주씩 표시하며, 이전 주·다음 주로 이동할 수 있습니다)</span>
+          </span>
+        </label>
       </div>
 
       <fieldset className="mt-8 space-y-3 border-0 p-0">
