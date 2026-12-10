@@ -453,6 +453,9 @@ export function installBrowserNeoCalendar(): void {
     regenerateWebServerTls: async () => {
       throw new Error('서버 관리는 Electron 앱에서만 사용할 수 있습니다.')
     },
+    setWebServerTlsHostnames: async () => {
+      throw new Error('서버 관리는 Electron 앱에서만 사용할 수 있습니다.')
+    },
     exportWebServerCa: async () => {
       throw new Error('서버 관리는 Electron 앱에서만 사용할 수 있습니다.')
     },

@@ -1515,7 +1515,6 @@ export function SettingsPanel({
           <div className="settings-panel-content settings-scroll">
           {section === 'general' && (
             <>
-              <AgentModeSettings />
               <ViewOptionsPanel
                 storeSettings={store.settings}
                 appSettings={settings}
@@ -1525,6 +1524,7 @@ export function SettingsPanel({
                 onSaveApp={onSave}
                 onMainOpacityPreview={onMainOpacityPreview}
               />
+              <AgentModeSettings />
             </>
           )}
 

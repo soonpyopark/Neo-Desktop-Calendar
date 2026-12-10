@@ -45,7 +45,7 @@ Copyright (C) 2026 Neo Desktop Calendar
 - Narrow / tablet settings: top chips you can drag sideways; 내·고정 캘린더는 본문 목록에서 다룸
 - 세로보기 상단 기간 줄은 창이 좁으면 옆으로 밀어 쓸 수 있음
 - Settings → **회원 관리** (super_admin): members, optional 3-fail/5-min lockout, login audit (CSV)
-- Settings → **서버 관리** (super_admin): HTTP(S) port, Local/Web start·stop, HTTPS/TLS (`data/tls`), firewall inbound
+- Settings → **서버 관리** (super_admin): HTTP(S) port, Local/Web start·stop, HTTPS/TLS (`data/tls`), extra SAN hosts (DDNS/public IP), firewall inbound
 - Month toolbar `[-]`/`[+]` event density scales main bars and quick-edit list titles together
 - Calendar / backup ZIP import·export via bundled `7za` (UTF-8 filenames, `-mcu=on`)
 - Optional **에이전트 모드**: Windows 앱이 Mac HTTPS 서버에만 연결 (기본은 이 컴퓨터 로컬 전용)
@@ -54,8 +54,8 @@ Copyright (C) 2026 Neo Desktop Calendar
 
 기본 사용 방식은 **이 컴퓨터에서 사용**(로컬 전용)입니다. Mac에서 서버를 돌리고 HTTPS까지 켠 뒤, Chrome과 같은 주소를 Windows 앱에 연결할 때만 씁니다.
 
-1. **Mac**: 설정 → 서버 관리에서 Web + HTTPS를 켭니다. 자체 서명이면 **CA 인증서 내보내기**로 `ca.crt`를 받아 Windows에 설치·신뢰합니다.
-2. **Windows**: 설정 → 일반 → **고급** → 서버에 연결 → Chrome과 같은 `https://…` 주소 입력 → **연결 테스트** → **적용** → 서버 계정으로 로그인합니다.
+1. **Mac**: 설정 → 서버 관리에서 Web + HTTPS를 켭니다. DDNS(`xxx.iptime.org`)나 공인 IP(`xxx.xxx.xxx.xxx`)가 필요하면 **추가 호스트**에 넣고 저장해 인증서 SAN에 포함합니다. 자체 서명이면 **CA 인증서 내보내기**로 `ca.crt`를 받아 Windows **신뢰할 수 있는 루트 인증 기관**에 설치합니다(`중간 인증 기관`만으로는 Electron 연결 테스트가 실패합니다). 설치 후 Windows 앱을 다시 시작합니다.
+2. **Windows**: 설정 → 일반 → Neo 투명도 아래 **고급** → 서버에 연결 → Chrome과 같은 `https://…` 주소(추가 호스트에 넣은 값 포함) 입력 → **연결 테스트** → **적용** → 서버 계정으로 로그인합니다.
 3. **Chrome ↔ Windows**: Chrome에서 일정을 고치면 Windows 바탕화면에 바로 반영되는지 확인합니다. 반대로 Windows 퀵편집·첨부도 Chrome에 반영되는지 확인합니다.
 4. 연결이 끊기면 로컬 데이터로 넘어가지 않습니다. 로컬 일정과 서버 일정은 서로 자동 이관되지 않습니다.
 5. 회원·보안·서버·백업 관리는 Mac 앱 또는 Chrome에서 하고, Windows 에이전트 모드에서는 해당 메뉴를 숨깁니다.

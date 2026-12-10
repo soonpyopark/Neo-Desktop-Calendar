@@ -7,6 +7,7 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { getDefaultCalendarColor } from '../../shared/calendarColorPalette'
+import { normalizeTlsHostnames } from '../../shared/httpsConfig'
 import {
   createDefaultSettings,
   createEmptySnapshot,
@@ -126,7 +127,11 @@ function deepMergeSettings(base: StoreSettings, patch: Partial<StoreSettings>): 
     hiddenCalendarIdsByLoginId: patch.hiddenCalendarIdsByLoginId
       ? { ...patch.hiddenCalendarIdsByLoginId }
       : { ...(base.hiddenCalendarIdsByLoginId ?? {}) },
-    allowedIpCidrs: patch.allowedIpCidrs ?? [...base.allowedIpCidrs]
+    allowedIpCidrs: patch.allowedIpCidrs ?? [...base.allowedIpCidrs],
+    tlsHostnames:
+      patch.tlsHostnames !== undefined
+        ? normalizeTlsHostnames(patch.tlsHostnames)
+        : normalizeTlsHostnames(base.tlsHostnames)
   }
 }
 
@@ -204,6 +209,7 @@ export class CalendarStore {
         settings.holidaysKr = { ...settings.holidaysKr, serviceKey: '' }
       }
       settings.allowedIpCidrs = []
+      settings.tlsHostnames = []
       settings.dayColors = {}
       delete settings.dayColorsByLoginId
       settings.dayHighlights = {}
@@ -251,6 +257,7 @@ export class CalendarStore {
         snap.settings.holidaysKr = { ...snap.settings.holidaysKr, serviceKey: '' }
       }
       snap.settings.allowedIpCidrs = []
+      snap.settings.tlsHostnames = []
       delete snap.settings.storeBackup
       delete snap.settings.loginAuditEnabled
     }

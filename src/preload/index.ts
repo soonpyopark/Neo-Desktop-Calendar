@@ -270,6 +270,10 @@ const api: NeoCalendarApi = {
     ipcRenderer.invoke('web-server:regenerate-tls') as ReturnType<
       NeoCalendarApi['regenerateWebServerTls']
     >,
+  setWebServerTlsHostnames: (hostnames) =>
+    ipcRenderer.invoke('web-server:set-tls-hostnames', hostnames) as ReturnType<
+      NeoCalendarApi['setWebServerTlsHostnames']
+    >,
   exportWebServerCa: () =>
     ipcRenderer.invoke('web-server:export-ca') as ReturnType<NeoCalendarApi['exportWebServerCa']>,
   revealWebServerTlsFolder: () =>

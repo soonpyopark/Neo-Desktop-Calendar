@@ -67,7 +67,7 @@ import {
   isTrustedServerFingerprint,
   tlsStatusOrEmpty
 } from './webServer/tlsCerts'
-import { type WebServerSyncInfo } from '../shared/httpsConfig'
+import { normalizeTlsHostnames, type WebServerSyncInfo } from '../shared/httpsConfig'
 import { resolveDataRoot } from './calendarStore/paths'
 import { applyPortableUserData } from './portableUserData'
 import {
@@ -236,8 +236,13 @@ function stoppedSyncInfo(): WebServerSyncInfo {
     addresses: [],
     editorUrl: null,
     httpsEnabled: resolveHttpsEnabledFromStore(settings.httpsEnabled),
+    tlsHostnames: normalizeTlsHostnames(settings.tlsHostnames),
     tls: tlsStatusOrEmpty(tlsDataRoot())
   }
+}
+
+function currentTlsExtraSans(): string[] {
+  return normalizeTlsHostnames(calendarStore.getSnapshot().settings.tlsHostnames)
 }
 
 function currentSyncInfo(): WebServerSyncInfo {
@@ -931,7 +936,7 @@ function registerIpc(): void {
     calendarStore.patchStoreSettings({ httpsEnabled }, auth.getUser()?.loginId, 'native')
     notifyStoreChanged()
     if (httpsEnabled) {
-      await ensureTlsMaterial({ root: tlsDataRoot() })
+      await ensureTlsMaterial({ root: tlsDataRoot(), extraSans: currentTlsExtraSans() })
     }
     if (!webServer.isRunning) {
       return {
@@ -958,7 +963,11 @@ function registerIpc(): void {
   ipcMain.handle('web-server:regenerate-tls', async () => {
     requireCap('manageWebServer')
     if (!webServer) throw new Error('웹 서버를 사용할 수 없습니다.')
-    await ensureTlsMaterial({ root: tlsDataRoot(), forceServer: true })
+    await ensureTlsMaterial({
+      root: tlsDataRoot(),
+      forceServer: true,
+      extraSans: currentTlsExtraSans()
+    })
     if (!webServer.isRunning || !webServer.resolveHttpsEnabled()) {
       return {
         ok: true,
@@ -977,10 +986,41 @@ function registerIpc(): void {
       sync: webServer.getSyncInfo()
     }
   })
+  ipcMain.handle('web-server:set-tls-hostnames', async (_event, value: unknown) => {
+    requireCap('manageWebServer')
+    if (!webServer) throw new Error('웹 서버를 사용할 수 없습니다.')
+    const tlsHostnames = normalizeTlsHostnames(value)
+    calendarStore.patchStoreSettings({ tlsHostnames }, auth.getUser()?.loginId, 'native')
+    notifyStoreChanged()
+    await ensureTlsMaterial({
+      root: tlsDataRoot(),
+      forceServer: true,
+      extraSans: tlsHostnames
+    })
+    if (!webServer.isRunning || !webServer.resolveHttpsEnabled()) {
+      return {
+        ok: true,
+        message: tlsHostnames.length
+          ? `추가 호스트를 저장하고 인증서를 다시 만들었습니다.\n${tlsHostnames.join(', ')}`
+          : '추가 호스트를 비우고 인증서를 다시 만들었습니다.',
+        sync: currentSyncInfo()
+      }
+    }
+    const mode = webServer.lanMode ? 'lan' : 'local'
+    const result = await webServer.tryStart({ mode, requirePortInEnv: false })
+    tray?.rebuildMenu?.()
+    return {
+      ...result,
+      message: result.ok
+        ? `추가 호스트를 저장하고 인증서를 다시 만들었습니다.\n${result.message}`
+        : result.message,
+      sync: webServer.getSyncInfo()
+    }
+  })
   ipcMain.handle('web-server:export-ca', async () => {
     requireCap('manageWebServer')
     const root = tlsDataRoot()
-    await ensureTlsMaterial({ root })
+    await ensureTlsMaterial({ root, extraSans: currentTlsExtraSans() })
     const caPath = getCaCertificatePath(root)
     const saveOpts = {
       title: 'CA 인증서 내보내기',

@@ -106,13 +106,20 @@ export function AgentModeSettings({ compact = false }: { compact?: boolean }): R
                 }}
                 onChange={(event) => { setAddress(event.target.value); setTested(null); setMessage(null) }} />
             </label>
-            <button type="button" className="settings-btn-secondary" disabled={busy || !address.trim()}
-              onClick={() => void test()}>연결 테스트</button>
+            <button
+              type="button"
+              className="settings-btn-secondary rounded-full px-4 py-2 text-sm font-medium disabled:opacity-60"
+              disabled={busy || !address.trim()}
+              onClick={() => void test()}
+            >
+              연결 테스트
+            </button>
           </div>
           <ul className="list-disc space-y-1 pl-5 text-gcal-muted">
             <li>로컬 일정과 서버 일정은 서로 옮기지 않습니다. 전환해도 이 컴퓨터 데이터는 그대로입니다.</li>
             <li>회원·보안·서버·백업 관리는 Mac 앱 또는 Chrome에서 합니다. 이 모드에서는 숨깁니다.</li>
-            <li>자체 서명 HTTPS면 Mac의 설정 → 서버 관리에서 CA 인증서를 내보낸 뒤 Windows에 설치하세요.</li>
+            <li>자체 서명 HTTPS면 Mac의 설정 → 서버 관리에서 ca.crt를 내보낸 뒤, 저장소를 직접 고르고 &quot;신뢰할 수 있는 루트 인증 기관&quot;에 넣으세요. 예전에 같은 이름으로 &quot;중간 인증 기관&quot;에 남은 인증서가 있으면 삭제하세요.</li>
+            <li>서버 주소는 Mac 서버 관리에 나온 주소나, 추가 호스트로 넣은 DDNS/공인 IP를 쓰세요. SAN에 없는 주소는 연결 테스트가 실패합니다.</li>
             <li>확인 순서: 연결 테스트 → 적용 → 로그인 → Chrome에서 수정 반영 → 바탕화면 퀵편집·첨부.</li>
           </ul>
         </div>
@@ -123,18 +130,21 @@ export function AgentModeSettings({ compact = false }: { compact?: boolean }): R
           {message.text}
         </p>
       ) : null}
-      <button type="button" className="settings-btn-secondary"
+      <button
+        type="button"
+        className="settings-btn-primary rounded-full px-6 py-2.5 text-sm font-medium disabled:opacity-60"
         disabled={busy || (mode === 'agent'
           ? !tested || tested.input !== address.trim() || tested.origin === origin
           : !origin)}
-        onClick={() => void apply()}>
+        onClick={() => void apply()}
+      >
         {busy ? '확인 중…' : '적용'}
       </button>
     </div>
   )
 
   return (
-    <section className={compact ? 'mb-2 text-sm text-gcal-body' : 'mb-8 border-b border-[var(--gcal-border)] pb-6 text-sm text-gcal-body'}>
+    <section className={compact ? 'mb-2 text-sm text-gcal-body' : 'mt-8 border-t border-[var(--gcal-border)] pt-6 text-sm text-gcal-body'}>
       {compact ? (
         <button type="button" className="settings-btn-secondary" aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}>

@@ -21,6 +21,7 @@ const emptySync = (configuredPort = DEFAULT_WEB_SERVER_PORT): WebServerSyncInfo 
   addresses: [],
   editorUrl: null,
   httpsEnabled: false,
+  tlsHostnames: [],
   tls: emptyTlsStatus()
 })
 
@@ -62,6 +63,9 @@ export function ServerManagementPanel({
   const initialPort = resolveWebServerPort(settings.webServerPort, null)
   const [sync, setSync] = useState<WebServerSyncInfo>(() => emptySync(initialPort))
   const [portDraft, setPortDraft] = useState(String(initialPort))
+  const [tlsHostDraft, setTlsHostDraft] = useState(() =>
+    Array.isArray(settings.tlsHostnames) ? settings.tlsHostnames.join('\n') : ''
+  )
   const [busy, setBusy] = useState(false)
   const api = typeof window !== 'undefined' ? window.neoCalendar : null
 
@@ -74,19 +78,25 @@ export function ServerManagementPanel({
     setPortDraft(String(sync.configuredPort || DEFAULT_WEB_SERVER_PORT))
   }, [settings.webServerPort, sync.configuredPort])
 
+  useEffect(() => {
+    setTlsHostDraft(Array.isArray(settings.tlsHostnames) ? settings.tlsHostnames.join('\n') : '')
+  }, [settings.tlsHostnames])
+
   const refresh = useCallback(async (): Promise<WebServerSyncInfo> => {
     if (!api?.getSyncInfo) {
       const fallback = emptySync(resolveWebServerPort(settings.webServerPort, null))
       const preferred = normalizeWebServerMode(settings.webServerMode)
       if (preferred) fallback.preferredMode = preferred
       fallback.httpsEnabled = settings.httpsEnabled === true
+      fallback.tlsHostnames = Array.isArray(settings.tlsHostnames) ? [...settings.tlsHostnames] : []
       setSync(fallback)
       return fallback
     }
     const info = await api.getSyncInfo()
     setSync(info)
+    setTlsHostDraft(Array.isArray(info.tlsHostnames) ? info.tlsHostnames.join('\n') : '')
     return info
-  }, [api, settings.httpsEnabled, settings.webServerMode, settings.webServerPort])
+  }, [api, settings.httpsEnabled, settings.tlsHostnames, settings.webServerMode, settings.webServerPort])
 
   useEffect(() => {
     void refresh().catch(() => {
@@ -94,9 +104,10 @@ export function ServerManagementPanel({
       const preferred = normalizeWebServerMode(settings.webServerMode)
       if (preferred) fallback.preferredMode = preferred
       fallback.httpsEnabled = settings.httpsEnabled === true
+      fallback.tlsHostnames = Array.isArray(settings.tlsHostnames) ? [...settings.tlsHostnames] : []
       setSync(fallback)
     })
-  }, [refresh, settings.httpsEnabled, settings.webServerMode, settings.webServerPort])
+  }, [refresh, settings.httpsEnabled, settings.tlsHostnames, settings.webServerMode, settings.webServerPort])
 
   const run = async (action: () => Promise<void>): Promise<void> => {
     if (busy) return
@@ -232,16 +243,39 @@ export function ServerManagementPanel({
         return
       }
       const ok = await confirm(
-        '현재 LAN IP를 넣어 서버 인증서를 다시 만듭니다. HTTPS가 켜져 있으면 서버를 재시작합니다.',
+        '현재 LAN IP와 추가 호스트를 넣어 서버 인증서를 다시 만듭니다. HTTPS가 켜져 있으면 서버를 재시작합니다.',
         { confirmLabel: '다시 만들기' }
       )
       if (!ok) return
       try {
         const result = await api.regenerateWebServerTls()
         setSync(result.sync)
+        setTlsHostDraft(
+          Array.isArray(result.sync.tlsHostnames) ? result.sync.tlsHostnames.join('\n') : ''
+        )
         await alert(result.message)
       } catch (err) {
         await alert(err instanceof Error ? err.message : '인증서를 다시 만들지 못했습니다.')
+        await refresh()
+      }
+    })
+  }
+
+  const saveTlsHostnames = (): void => {
+    void run(async () => {
+      if (!api?.setWebServerTlsHostnames) {
+        await alert('Electron 앱에서만 사용할 수 있습니다.')
+        return
+      }
+      try {
+        const result = await api.setWebServerTlsHostnames(tlsHostDraft)
+        setSync(result.sync)
+        setTlsHostDraft(
+          Array.isArray(result.sync.tlsHostnames) ? result.sync.tlsHostnames.join('\n') : ''
+        )
+        await alert(result.message)
+      } catch (err) {
+        await alert(err instanceof Error ? err.message : '추가 호스트를 저장하지 못했습니다.')
         await refresh()
       }
     })
@@ -445,8 +479,8 @@ export function ServerManagementPanel({
           <h3 className="mb-2 text-base font-medium text-gcal-heading">HTTPS</h3>
           <p className="mb-4 text-sm leading-relaxed text-gcal-muted">
             같은 포트에서 TLS로 암호화합니다. 이 앱 창은 자체 인증서를 자동으로 신뢰합니다. 다른
-            PC·휴대폰 브라우저는 아래 CA 인증서를 한 번 설치해야 경고가 사라집니다. LAN IP가 바뀌면
-            서버 인증서를 다시 만드세요. 인증서는 데이터 폴더의{' '}
+            PC·휴대폰 브라우저는 아래 CA 인증서를 한 번 설치해야 경고가 사라집니다. LAN IP가 바뀌거나
+            DDNS·공인 IP를 쓰면 아래 추가 호스트를 넣고 인증서를 다시 만드세요. 인증서는 데이터 폴더의{' '}
             <code className="rounded bg-gcal-page px-1 text-[12px]">tls</code>에 저장됩니다.
           </p>
           <dl className="mb-4 grid gap-2 text-sm text-gcal-heading sm:grid-cols-[7rem_1fr]">
@@ -465,7 +499,29 @@ export function ServerManagementPanel({
             <dt className="text-gcal-muted">폴더</dt>
             <dd className="break-all font-mono text-xs">{sync.tls.dir || '—'}</dd>
           </dl>
+          <label className="mb-4 block space-y-1">
+            <span className="text-sm font-medium text-gcal-heading">추가 호스트 (DDNS / 공인 IP)</span>
+            <textarea
+              className="min-h-[4.5rem] w-full rounded-lg border border-gcal-border bg-gcal-input px-3 py-2 font-mono text-sm text-gcal-heading outline-none focus:border-gcal-blue focus:ring-2 focus:ring-gcal-blue/15"
+              spellCheck={false}
+              placeholder={"xxx.iptime.org\nxxx.xxx.xxx.xxx"}
+              value={tlsHostDraft}
+              onChange={(event) => setTlsHostDraft(event.target.value)}
+            />
+            <span className="block text-xs leading-relaxed text-gcal-muted">
+              줄 또는 쉼표로 여러 개를 넣을 수 있습니다. 저장하면 인증서 SAN에 포함하고 HTTPS가 켜져
+              있으면 서버를 재시작합니다.
+            </span>
+          </label>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="settings-btn-secondary rounded-full px-4 py-2 text-sm font-medium disabled:opacity-60"
+              disabled={busy}
+              onClick={saveTlsHostnames}
+            >
+              추가 호스트 저장
+            </button>
             <button
               type="button"
               className={`${

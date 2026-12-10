@@ -83,6 +83,7 @@ export function stripMemberAdminSettingsPatch<T extends Record<string, unknown>>
     webServerPort?: unknown
     webServerMode?: unknown
     httpsEnabled?: unknown
+    tlsHostnames?: unknown
     loginLockoutEnabled?: unknown
     loginAuditEnabled?: unknown
     storeBackup?: unknown
@@ -91,6 +92,7 @@ export function stripMemberAdminSettingsPatch<T extends Record<string, unknown>>
   delete next.webServerPort
   delete next.webServerMode
   delete next.httpsEnabled
+  delete next.tlsHostnames
   delete next.loginLockoutEnabled
   delete next.loginAuditEnabled
   delete next.storeBackup

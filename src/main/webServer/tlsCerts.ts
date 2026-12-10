@@ -5,7 +5,11 @@ import https from 'node:https'
 import path from 'node:path'
 import { X509Certificate } from 'node:crypto'
 import forge from 'node-forge'
-import { emptyTlsStatus, type WebServerTlsStatus } from '../../shared/httpsConfig'
+import {
+  emptyTlsStatus,
+  normalizeTlsHostnames,
+  type WebServerTlsStatus
+} from '../../shared/httpsConfig'
 import { getLocalIPv4Addresses } from './lanAddresses'
 
 const TLS_DIR_NAME = 'tls'
@@ -46,10 +50,13 @@ function generateKeyPair(): forge.pki.rsa.KeyPair {
   return forge.pki.rsa.generateKeyPair({ bits: 2048, e: 0x10001 })
 }
 
-export function desiredTlsSans(): string[] {
+export function desiredTlsSans(extraHostnames: unknown = []): string[] {
   const sans = new Set(['localhost', '127.0.0.1'])
   for (const address of getLocalIPv4Addresses()) {
     if (address) sans.add(address)
+  }
+  for (const host of normalizeTlsHostnames(extraHostnames)) {
+    sans.add(host)
   }
   return [...sans]
 }
@@ -163,11 +170,12 @@ function readMeta(root: string): TlsMeta | null {
 export async function ensureTlsMaterial(options: {
   root: string
   forceServer?: boolean
+  extraSans?: unknown
 }): Promise<{ key: string; cert: string; ca: string; sans: string[] }> {
   const root = options.root
   const files = filePaths(root)
   const ca = await ensureCa(root)
-  const sans = desiredTlsSans()
+  const sans = desiredTlsSans(options.extraSans)
   const meta = readMeta(root)
   const haveServer = existsSync(files.serverCert) && existsSync(files.serverKey)
   const needsNewServer = Boolean(options.forceServer) || !haveServer || !sansCover(sans, meta?.sans)
@@ -281,12 +289,13 @@ export function tlsStatusOrEmpty(root: string | null | undefined): WebServerTlsS
 export async function createAppHttpServer(
   httpsEnabled: boolean,
   requestListener: http.RequestListener,
-  root: string
+  root: string,
+  extraSans?: unknown
 ): Promise<http.Server | https.Server> {
   if (!httpsEnabled) {
     return http.createServer(requestListener)
   }
-  const tls = await ensureTlsMaterial({ root })
+  const tls = await ensureTlsMaterial({ root, extraSans })
   const options: https.ServerOptions = {
     key: tls.key,
     cert: `${tls.cert.trim()}\n${tls.ca.trim()}\n`,

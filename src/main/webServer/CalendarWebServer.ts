@@ -26,6 +26,7 @@ import { resolveWebServerMode, resolveWebServerPort } from '../../shared/webServ
 import {
   formatAccessUrl,
   normalizeHttpsEnabled,
+  normalizeTlsHostnames,
   type WebServerSyncInfo
 } from '../../shared/httpsConfig'
 import { getLocalIPv4Addresses } from './lanAddresses'
@@ -100,6 +101,12 @@ export class CalendarWebServer {
     )
   }
 
+  getTlsHostnames(): string[] {
+    return normalizeTlsHostnames(
+      this.options.calendarStore.getSnapshot().settings.tlsHostnames
+    )
+  }
+
   getSyncInfo(): WebServerSyncInfo {
     const running = this.isRunning
     const port = running ? this.port : null
@@ -120,6 +127,7 @@ export class CalendarWebServer {
       // HTTPS: stay on this server (self-signed). HTTP dev: prefer Vite.
       editorUrl: running ? (httpsOn ? local : vite ?? local) : null,
       httpsEnabled: httpsOn,
+      tlsHostnames: this.getTlsHostnames(),
       tls: tlsStatusOrEmpty(this.options.getDataRoot())
     }
   }
@@ -194,9 +202,10 @@ export class CalendarWebServer {
     this.lanMode = !loopbackOnly
     this.httpsEnabled = httpsOn
     this.allowedHosts = allowedHosts
+    const tlsHostnames = this.getTlsHostnames()
     this.addresses = loopbackOnly
       ? [`${formatAccessUrl('127.0.0.1', port, httpsOn)}/`]
-      : buildAddressList(hostname, port, httpsOn)
+      : buildAddressList(hostname, port, httpsOn, tlsHostnames)
 
     let server: Server
     try {
@@ -205,7 +214,8 @@ export class CalendarWebServer {
         (req, res) => {
           void this.handleRequest(req, res)
         },
-        this.options.getDataRoot()
+        this.options.getDataRoot(),
+        tlsHostnames
       )
     } catch (err) {
       this.httpsEnabled = false
@@ -523,7 +533,12 @@ async function serveStatic(
   createReadStream(filePath).pipe(res)
 }
 
-function buildAddressList(hostname: string, port: number, httpsEnabled: boolean): string[] {
+function buildAddressList(
+  hostname: string,
+  port: number,
+  httpsEnabled: boolean,
+  extraHosts: string[] = []
+): string[] {
   const urls = new Set<string>()
   urls.add(`${formatAccessUrl('127.0.0.1', port, httpsEnabled)}/`)
   if (hostname === '0.0.0.0' || hostname === '*' || hostname === '+') {
@@ -532,6 +547,9 @@ function buildAddressList(hostname: string, port: number, httpsEnabled: boolean)
     }
   } else if (hostname !== '127.0.0.1') {
     urls.add(`${formatAccessUrl(hostname, port, httpsEnabled)}/`)
+  }
+  for (const host of normalizeTlsHostnames(extraHosts)) {
+    urls.add(`${formatAccessUrl(host, port, httpsEnabled)}/`)
   }
   return [...urls]
 }

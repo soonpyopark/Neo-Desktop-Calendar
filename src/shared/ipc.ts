@@ -445,8 +445,14 @@ export type NeoCalendarApi = {
     message: string
     sync: WebServerSyncInfo
   }>
-  /** Super-admin: rebuild server cert for current LAN IPs. Electron only. */
+  /** Super-admin: rebuild server cert for current LAN IPs + extra hosts. Electron only. */
   regenerateWebServerTls: () => Promise<{
+    ok: boolean
+    message: string
+    sync: WebServerSyncInfo
+  }>
+  /** Super-admin: save extra TLS SAN hosts (DDNS / public IP) and rebuild cert. Electron only. */
+  setWebServerTlsHostnames: (hostnames: string | string[]) => Promise<{
     ok: boolean
     message: string
     sync: WebServerSyncInfo

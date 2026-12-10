@@ -270,6 +270,11 @@ export type StoreSettings = {
    */
   httpsEnabled?: boolean | null
   /**
+   * Extra DNS names / public IPs for HTTPS certificate SANs
+   * (settings → 서버 관리 → 추가 호스트). Local NICs are always included.
+   */
+  tlsHostnames?: string[]
+  /**
    * Super-admin scheduled ZIP backup (설정 → 백업 관리).
    * Dest folder + auto-mirror times live here; run state is a sidecar file.
    */

@@ -3,6 +3,46 @@ export function normalizeHttpsEnabled(value: unknown): boolean {
   return value === true || value === 1 || value === '1' || value === 'true'
 }
 
+function isIpv4Host(value: string): boolean {
+  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(value)
+}
+
+/** Strip scheme/port/path from a pasted URL. Accepts DNS names and IPv4. */
+export function normalizeTlsHostname(value: unknown): string {
+  let raw = String(value ?? '')
+    .trim()
+    .toLowerCase()
+  if (!raw) return ''
+  raw = raw.replace(/^https?:\/\//, '')
+  raw = raw.split('/')[0] ?? ''
+  raw = raw.replace(/:\d+$/, '')
+  if (raw.startsWith('[') && raw.endsWith(']')) raw = raw.slice(1, -1)
+  if (isIpv4Host(raw)) return raw
+  if (
+    !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(
+      raw
+    ) &&
+    raw !== 'localhost'
+  ) {
+    return ''
+  }
+  return raw
+}
+
+/** Normalize textarea / array input into unique TLS SAN hostnames. */
+export function normalizeTlsHostnames(value: unknown): string[] {
+  const parts = Array.isArray(value) ? value : String(value ?? '').split(/[\s,;]+/)
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const part of parts) {
+    const host = normalizeTlsHostname(part)
+    if (!host || seen.has(host)) continue
+    seen.add(host)
+    out.push(host)
+  }
+  return out
+}
+
 export function httpScheme(httpsEnabled: boolean): 'http' | 'https' {
   return httpsEnabled ? 'https' : 'http'
 }
@@ -47,5 +87,7 @@ export type WebServerSyncInfo = {
   addresses: string[]
   editorUrl: string | null
   httpsEnabled: boolean
+  /** Extra DNS/IP names stored for certificate SANs (DDNS, public IP). */
+  tlsHostnames: string[]
   tls: WebServerTlsStatus
 }

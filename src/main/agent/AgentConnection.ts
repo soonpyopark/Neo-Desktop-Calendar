@@ -23,10 +23,17 @@ function isTlsTrustError(detail: string): boolean {
   return /CERT|SSL|TLS|UNABLE_TO_VERIFY|SELF[_ ]?SIGNED|AUTHORITY_INVALID|DEPTH_ZERO|ERR_CERT|certificate/i.test(detail)
 }
 
+function isTlsNameMismatch(detail: string): boolean {
+  return /COMMON_NAME_INVALID|CERT_INVALID_NAME|hostname|alt.?name|ERR_CERT_COMMON_NAME/i.test(detail)
+}
+
 export function formatAgentConnectError(error: unknown): string {
   const detail = `${error instanceof Error ? error.message : error}`
+  if (isTlsNameMismatch(detail)) {
+    return '주소가 서버 인증서에 없습니다. Mac 서버의 LAN IP(예: https://192.168.x.x:3012)로 연결하거나, Mac에서 현재 접속용 IP를 넣은 뒤 인증서를 다시 만드세요. 공인 IP는 보통 인증서에 자동으로 들어가지 않습니다.'
+  }
   if (isTlsTrustError(detail)) {
-    return 'HTTPS 인증서를 신뢰할 수 없습니다. Mac 서버의 설정 → 서버 관리에서 CA 인증서를 내보낸 뒤 Windows에 설치해 주세요.'
+    return 'HTTPS 인증서를 신뢰할 수 없습니다. Mac에서 내보낸 같은 ca.crt를 "신뢰할 수 있는 루트 인증 기관"에 넣고, 예전에 설치된 같은 이름 인증서가 "중간 인증 기관"에 남아 있으면 삭제하세요. 설치 후 앱을 다시 시작하세요.'
   }
   return '서버에 연결할 수 없습니다. 주소와 Mac 서버의 실행 상태를 확인해 주세요.'
 }

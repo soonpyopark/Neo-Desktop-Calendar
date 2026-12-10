@@ -155,6 +155,7 @@ export function createDefaultSettings(): StoreSettings {
     webServerPort: null,
     webServerMode: null,
     httpsEnabled: null,
+    tlsHostnames: [],
     storeBackup: { ...DEFAULT_STORE_BACKUP },
     headerOpacity: DEFAULT_HEADER_OPACITY,
     shellOpacity: DEFAULT_SHELL_OPACITY
