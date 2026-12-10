@@ -1,6 +1,6 @@
 {
   "name": "neo-desktop-calendar",
-  "version": "1.2.4-0",
+  "version": "1.2.4-1",
   "description": "Neo Desktop Calendar — desktop wallpaper calendar with click-through",
   "main": "./out/main/main.js",
   "author": "Neo Desktop Calendar",
