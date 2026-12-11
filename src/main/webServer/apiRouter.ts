@@ -38,6 +38,8 @@ export type ApiRouterDeps = {
   attachments: EventAttachmentService
   getSyncInfo: () => Record<string, unknown>
   onStoreMutated: () => void
+  /** PEM for the local HTTPS CA (public cert only). */
+  getCaCertificatePem?: () => string | null
 }
 
 export type ApiResult = {
@@ -88,6 +90,15 @@ export async function handleApiRequest(
 
   if (p === '/api/health' && m === 'GET') {
     return { status: 200, body: { ok: true } }
+  }
+
+  // Public CA (certificate only — never the private key) for agent “서버에서 CA 가져오기”.
+  if (p === '/api/tls/ca' && m === 'GET') {
+    const caPem = deps.getCaCertificatePem?.()
+    if (!caPem?.trim()) {
+      return { status: 404, body: { ok: false, error: 'CA 인증서가 없습니다.' } }
+    }
+    return { status: 200, body: { ok: true, caPem } }
   }
 
   if (p === '/api/sync-info' && m === 'GET') {

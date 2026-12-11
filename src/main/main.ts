@@ -7,6 +7,7 @@ import {
   agentTrustedCaInfo,
   clearAgentTrustedCa as removeAgentTrustedCaFile,
   fetchPeerCaPemFromOrigin,
+  parseAgentCaPem,
   readAgentTrustedCa,
   saveAgentTrustedCa,
   shouldTrustAgentCertificate
@@ -792,7 +793,13 @@ function registerIpc(): void {
       throw new Error('CA 파일을 선택하지 않았습니다.')
     }
     const raw = await readFile(result.filePaths[0], 'utf8')
-    const info = saveAgentTrustedCa(app.getPath('userData'), raw)
+    const parsed = parseAgentCaPem(raw)
+    if (!parsed.isCa) {
+      throw new Error(
+        '서버 인증서(리프)가 아니라 CA 파일(ca.crt, 이름에 Local CA)이 필요합니다. 「이 서버에서 CA 가져오기」를 쓰세요.'
+      )
+    }
+    const info = saveAgentTrustedCa(app.getPath('userData'), parsed.pem)
     agentCaPem = readAgentTrustedCa(app.getPath('userData'))
     agent.bumpTlsTrust()
     return info

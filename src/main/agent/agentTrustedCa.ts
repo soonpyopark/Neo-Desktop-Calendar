@@ -16,8 +16,8 @@ function wrapPem(raw: string): string {
   return `-----BEGIN CERTIFICATE-----\n${text}\n-----END CERTIFICATE-----\n`
 }
 
-/** Accept a single X.509 CA (or self-signed) PEM; reject private keys / garbage. */
-export function parseAgentCaPem(raw: string): { pem: string; info: AgentTrustedCaInfo } {
+/** Accept a single X.509 PEM; reject private keys / garbage. */
+export function parseAgentCaPem(raw: string): { pem: string; info: AgentTrustedCaInfo; isCa: boolean } {
   const pem = wrapPem(raw)
   let cert: X509Certificate
   try {
@@ -31,11 +31,21 @@ export function parseAgentCaPem(raw: string): { pem: string; info: AgentTrustedC
   const subject = cert.subject || 'Neo CA'
   return {
     pem,
+    isCa: Boolean(cert.ca),
     info: {
       present: true,
       subject,
       fingerprint256: cert.fingerprint256
     }
+  }
+}
+
+export function isAgentTrustCa(pem: string | null | undefined): boolean {
+  if (!pem?.trim()) return false
+  try {
+    return Boolean(new X509Certificate(pem).ca)
+  } catch {
+    return false
   }
 }
 
@@ -81,9 +91,45 @@ function isIpv4Host(host: string): boolean {
   return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
 }
 
+type PeerCert = {
+  raw?: Buffer
+  fingerprint?: string
+  fingerprint256?: string
+  issuerCertificate?: PeerCert
+}
+
+function pickCaPemFromPeerChain(leaf: PeerCert): string {
+  const chain: PeerCert[] = []
+  const seen = new Set<string>()
+  let current: PeerCert | undefined = leaf
+  while (current?.raw) {
+    const key = String(current.fingerprint256 || current.fingerprint || chain.length)
+    if (seen.has(key)) break
+    seen.add(key)
+    chain.push(current)
+    const next: PeerCert | undefined = current.issuerCertificate
+    if (!next || next === current) break
+    current = next
+  }
+
+  for (const entry of [...chain].reverse()) {
+    if (!entry.raw) continue
+    const pem = derToPem(Buffer.from(entry.raw))
+    try {
+      if (new X509Certificate(pem).ca) return pem
+    } catch {
+      /* try next */
+    }
+  }
+
+  // Last resort: self-signed leaf (unusual for Neo).
+  if (!leaf.raw) throw new Error('서버 인증서를 받지 못했습니다.')
+  return derToPem(Buffer.from(leaf.raw))
+}
+
 /**
- * Connect once without verifying, then take the issuer CA from the peer chain.
- * Same risk profile as Chrome “안전하지 않음으로 이동” — intended for Neo’s private CA.
+ * Prefer GET /api/tls/ca (insecure once). Fall back to the TLS peer chain and
+ * pick the certificate with CA:true — never the end-entity leaf when a CA exists.
  */
 export async function fetchPeerCaPemFromOrigin(origin: string): Promise<string> {
   let url: URL
@@ -101,29 +147,60 @@ export async function fetchPeerCaPemFromOrigin(origin: string): Promise<string> 
     throw new Error('서버 주소가 올바르지 않습니다.')
   }
 
+  // 1) Dedicated CA endpoint (works even when the TLS chain omits the issuer).
+  try {
+    const { Agent, fetch: undiciFetch } = await import('undici')
+    const insecure = new Agent({
+      connect: { rejectUnauthorized: false },
+      bodyTimeout: 8_000,
+      headersTimeout: 8_000
+    })
+    try {
+      const response = await undiciFetch(new URL('/api/tls/ca', url.origin), {
+        method: 'GET',
+        dispatcher: insecure,
+        signal: AbortSignal.timeout(8_000)
+      })
+      if (response.ok) {
+        const data = (await response.json()) as { ok?: boolean; caPem?: string }
+        if (data?.caPem?.trim()) {
+          const parsed = parseAgentCaPem(data.caPem)
+          if (!parsed.isCa) {
+            throw new Error('서버가 CA가 아닌 인증서를 보냈습니다.')
+          }
+          return parsed.pem
+        }
+      }
+    } finally {
+      await insecure.close().catch(() => undefined)
+    }
+  } catch {
+    /* fall through to peer-chain extraction */
+  }
+
+  // 2) Walk the TLS peer chain and keep the CA certificate.
   return await new Promise<string>((resolve, reject) => {
     const sock = tls.connect(
       {
         host,
         port,
-        // Node forbids IP literals as TLS SNI.
         ...(isIpv4Host(host) ? {} : { servername: host }),
         rejectUnauthorized: false,
         timeout: 8_000
       },
       () => {
         try {
-          const leaf = sock.getPeerCertificate(true)
+          const leaf = sock.getPeerCertificate(true) as PeerCert
           if (!leaf?.raw) throw new Error('서버 인증서를 받지 못했습니다.')
-          const issuer = leaf.issuerCertificate
-          const caRaw =
-            issuer && issuer !== leaf && issuer.raw
-              ? Buffer.from(issuer.raw)
-              : Buffer.from(leaf.raw)
-          const pem = derToPem(caRaw)
-          parseAgentCaPem(pem)
+          const pem = pickCaPemFromPeerChain(leaf)
+          const parsed = parseAgentCaPem(pem)
+          if (!parsed.isCa) {
+            throw new Error(
+              '서버 체인에서 CA를 찾지 못했습니다. Mac/서버를 최신으로 올린 뒤 「이 서버에서 CA 가져오기」를 다시 하세요.'
+            )
+          }
           sock.end()
-          resolve(pem)
+          resolve(parsed.pem)
         } catch (error) {
           sock.destroy()
           reject(

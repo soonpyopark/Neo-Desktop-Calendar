@@ -201,6 +201,13 @@ export function AgentModeSettings({ compact = false }: { compact?: boolean }): R
                     {trustedCa.fingerprint256
                       ? <span className="block text-xs text-gcal-muted mt-0.5">{trustedCa.fingerprint256}</span>
                       : null}
+                    {trustedCa.subject && !/Local CA/i.test(trustedCa.subject)
+                      ? (
+                        <span className="mt-1 block text-xs text-amber-700 dark:text-amber-300">
+                          서버 인증서(리프)로 보입니다. 「이 서버에서 CA 가져오기」로 Local CA를 다시 받으세요.
+                        </span>
+                        )
+                      : null}
                   </span>
                   )
                 : '없음 (아래 버튼으로 등록)'}

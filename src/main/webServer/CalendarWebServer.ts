@@ -4,7 +4,7 @@ import {
   type ServerResponse
 } from 'node:http'
 import type { Server as HttpsServer } from 'node:https'
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, join, normalize, sep } from 'node:path'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { getEnvValue } from '../dotEnv'
@@ -30,7 +30,7 @@ import {
   type WebServerSyncInfo
 } from '../../shared/httpsConfig'
 import { getLocalIPv4Addresses } from './lanAddresses'
-import { createAppHttpServer, tlsStatusOrEmpty } from './tlsCerts'
+import { createAppHttpServer, getCaCertificatePath, tlsStatusOrEmpty } from './tlsCerts'
 
 type Server = HttpServer | HttpsServer
 
@@ -412,7 +412,16 @@ export class CalendarWebServer {
             membersStore: this.options.membersStore,
             attachments: this.options.attachments,
             getSyncInfo: () => this.getSyncInfo(),
-            onStoreMutated
+            onStoreMutated,
+            getCaCertificatePem: () => {
+              try {
+                const caPath = getCaCertificatePath(this.options.calendarStore.dataRoot)
+                if (!existsSync(caPath)) return null
+                return readFileSync(caPath, 'utf8')
+              } catch {
+                return null
+              }
+            }
           },
           req.method ?? 'GET',
           path,

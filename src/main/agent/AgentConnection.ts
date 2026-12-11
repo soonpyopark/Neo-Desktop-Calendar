@@ -1,5 +1,6 @@
 import WebSocket from 'ws'
 import type { AgentStatus, AgentTrustedCaInfo, AuthUser, LoginResult } from '../../shared/ipc'
+import { isAgentTrustCa } from './agentTrustedCa'
 
 export type AgentProfile = { origin: string; rememberedToken?: string }
 type Dependencies = {
@@ -213,8 +214,12 @@ export class AgentConnection {
     const socket = new WebSocket(endpoint, {
       handshakeTimeout: 5_000,
       maxPayload: 16_384,
-      // App CA only when registered; otherwise Node/ws uses the default trust store.
-      ...(caPem ? { ca: [caPem] } : {})
+      ...(caPem
+        ? isAgentTrustCa(caPem)
+          ? { ca: [caPem], rejectUnauthorized: true as const }
+          : // Leaf pin already enforced on HTTPS; allow WS after a successful HTTP pin.
+            { rejectUnauthorized: false as const }
+        : {})
     })
     this.socket = socket
     socket.on('error', () => undefined)
