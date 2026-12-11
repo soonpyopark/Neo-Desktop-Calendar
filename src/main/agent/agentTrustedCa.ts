@@ -28,14 +28,16 @@ export function parseAgentCaPem(raw: string): { pem: string; info: AgentTrustedC
   if (pem.includes('PRIVATE KEY')) {
     throw new Error('개인키가 포함된 파일은 사용할 수 없습니다. ca.crt만 선택하세요.')
   }
+  const isCa = Boolean(cert.ca)
   const subject = cert.subject || 'Neo CA'
   return {
     pem,
-    isCa: Boolean(cert.ca),
+    isCa,
     info: {
       present: true,
       subject,
-      fingerprint256: cert.fingerprint256
+      fingerprint256: cert.fingerprint256,
+      pinnedLeaf: !isCa
     }
   }
 }
@@ -232,15 +234,19 @@ export async function fetchPeerCaPemFromOrigin(origin: string): Promise<string> 
   })
 }
 
-/** Insecure once: peer leaf fingerprint + whether app CA issues it (diagnostics). */
-export async function probeAgentTlsPeer(
-  origin: string,
-  caPem: string | null | undefined
-): Promise<{ leafFingerprint256: string; issuedByAppCa: boolean; subject: string }> {
+function connectPeerLeaf(
+  origin: string
+): Promise<{ leaf: X509Certificate; pem: string }> {
   const url = new URL(origin.trim())
+  if (url.protocol !== 'https:') {
+    return Promise.reject(new Error('HTTPS 주소에서만 서버 인증서를 읽을 수 있습니다.'))
+  }
   const host = url.hostname.replace(/^\[|\]$/g, '')
   const port = Number(url.port || 443)
-  return await new Promise((resolve, reject) => {
+  if (!host || !Number.isFinite(port)) {
+    return Promise.reject(new Error('서버 주소가 올바르지 않습니다.'))
+  }
+  return new Promise((resolve, reject) => {
     const sock = tls.connect(
       {
         host,
@@ -253,16 +259,10 @@ export async function probeAgentTlsPeer(
         try {
           const peer = sock.getPeerCertificate()
           if (!peer?.raw) throw new Error('서버 인증서를 받지 못했습니다.')
-          const leaf = new X509Certificate(Buffer.from(peer.raw))
-          const issuedByAppCa = Boolean(
-            caPem?.trim() && certIssuedByCa(leaf.toString(), caPem.trim())
-          )
+          const raw = Buffer.from(peer.raw)
+          const leaf = new X509Certificate(raw)
           sock.end()
-          resolve({
-            leafFingerprint256: leaf.fingerprint256,
-            issuedByAppCa,
-            subject: leaf.subject || ''
-          })
+          resolve({ leaf, pem: derToPem(raw) })
         } catch (error) {
           sock.destroy()
           reject(error instanceof Error ? error : new Error('서버 인증서를 읽지 못했습니다.'))
@@ -277,6 +277,32 @@ export async function probeAgentTlsPeer(
       reject(error instanceof Error ? error : new Error('서버에 연결할 수 없습니다.'))
     })
   })
+}
+
+/** Insecure once: peer leaf fingerprint + whether app CA issues it (diagnostics). */
+export async function probeAgentTlsPeer(
+  origin: string,
+  caPem: string | null | undefined
+): Promise<{ leafFingerprint256: string; issuedByAppCa: boolean; subject: string }> {
+  const { leaf } = await connectPeerLeaf(origin)
+  return {
+    leafFingerprint256: leaf.fingerprint256,
+    issuedByAppCa: Boolean(caPem?.trim() && certIssuedByCa(leaf.toString(), caPem.trim())),
+    subject: leaf.subject || ''
+  }
+}
+
+/**
+ * Company networks may present a different leaf than Mac's Local CA signed.
+ * Pin that exact peer certificate so agent HTTPS can proceed (fingerprint match).
+ */
+export async function fetchPeerLeafPemFromOrigin(origin: string): Promise<string> {
+  const { pem, leaf } = await connectPeerLeaf(origin)
+  if (leaf.ca) {
+    // Unusual: peer presented a CA as the leaf — still usable as trust material.
+    return pem
+  }
+  return pem
 }
 
 /** System roots + optional app-imported CA (for `ws` / Node TLS). */

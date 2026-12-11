@@ -868,19 +868,16 @@ export function CalendarGrid({
 
   const openSettingsPanel = useCallback((): void => {
     if (!requireEdit()) return
+    // Settings closes only via its own X — toolbar gear opens or no-ops when already open.
     if (isBrowserNeoCalendarHost() || !floatingPanels) {
       setSettingsOpen((open) => {
-        const next = !open
-        if (next) setSearchOpen(false)
-        return next
+        if (open) return open
+        setSearchOpen(false)
+        return true
       })
       return
     }
-    if (settingsOpen) {
-      window.neoCalendar.closePanelSlot?.('settings')
-      setSettingsOpen(false)
-      return
-    }
+    if (settingsOpen) return
     openEmbeddedPanel({ kind: 'settings' })
     setSettingsOpen(true)
   }, [floatingPanels, openEmbeddedPanel, requireEdit, settingsOpen])

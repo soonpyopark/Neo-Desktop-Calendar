@@ -138,7 +138,7 @@ export class AgentConnection {
         const peer = await probeAgentTlsPeer(origin, caPem)
         if (!peer.issuedByAppCa) {
           throw new Error(
-            `등록된 앱 CA로는 이 서버 인증서를 검증할 수 없습니다. 회사망에서 다른 인증서로 바꿔 보여주는 경우(SSL 검사)이거나, ca.crt가 이 Mac 서버 것과 다릅니다. 서버 지문: ${peer.leafFingerprint256}`
+            `등록된 앱 CA로는 이 서버 인증서를 검증할 수 없습니다. 회사망 SSL 검사이거나 ca.crt가 다를 수 있습니다. 「지금 보이는 서버 인증서 고정」을 누른 뒤 연결 테스트를 다시 하세요. 서버 지문: ${peer.leafFingerprint256}`
           )
         }
         throw new Error(

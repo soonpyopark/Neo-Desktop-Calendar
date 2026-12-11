@@ -134,10 +134,40 @@ export function AgentModeSettings({ compact = false }: { compact?: boolean }): R
       setBusy(false)
     }
   }
+  const pinPeerCert = async (): Promise<void> => {
+    const api = window.neoCalendar
+    if (!api.pinAgentPeerCertificate) return
+    const input = address.trim()
+    if (!input) {
+      setMessage({ error: true, text: '서버 주소를 먼저 입력하세요.' })
+      return
+    }
+    const ok = await confirm(
+      '지금 이 PC에 보이는 서버 인증서를 그대로 고정합니다. 회사망 SSL 검사처럼 Local CA와 다른 인증서가 보일 때 사용합니다. 가로채기 위험이 있으니 주소가 맞는지 확인하세요.',
+      { confirmLabel: '고정' }
+    )
+    if (!ok) return
+    setBusy(true)
+    setMessage(null)
+    try {
+      const info = await api.pinAgentPeerCertificate(input)
+      setTested(null)
+      setMessage({
+        error: false,
+        text: info.present
+          ? `서버 인증서를 고정했습니다${info.fingerprint256 ? ` · ${info.fingerprint256}` : ''}. 연결 테스트를 다시 하세요.`
+          : '서버 인증서를 고정하지 못했습니다.'
+      })
+    } catch (error) {
+      setMessage({ error: true, text: ipcErrorMessage(error, '서버 인증서를 고정하지 못했습니다.') })
+    } finally {
+      setBusy(false)
+    }
+  }
   const clearCa = async (): Promise<void> => {
     const api = window.neoCalendar
     if (!api.clearAgentTrustedCa) return
-    const ok = await confirm('앱에 넣어 둔 CA 인증서를 제거할까요?', {
+    const ok = await confirm('앱에 넣어 둔 CA/고정 인증서를 제거할까요?', {
       variant: 'danger',
       confirmLabel: '제거'
     })
@@ -193,18 +223,19 @@ export function AgentModeSettings({ compact = false }: { compact?: boolean }): R
           </div>
           <div className="rounded-md border border-[var(--gcal-border)] bg-gcal-page/40 px-3 py-2 space-y-2">
             <p className="text-gcal-body">
-              앱 CA:{' '}
+              앱 신뢰:{' '}
               {trustedCa?.present
                 ? (
                   <span className="break-all">
+                    {trustedCa.pinnedLeaf ? '서버 인증서 고정 · ' : 'CA · '}
                     {trustedCa.subject ?? '등록됨'}
                     {trustedCa.fingerprint256
                       ? <span className="block text-xs text-gcal-muted mt-0.5">{trustedCa.fingerprint256}</span>
                       : null}
-                    {trustedCa.subject && !/Local CA/i.test(trustedCa.subject)
+                    {trustedCa.pinnedLeaf
                       ? (
                         <span className="mt-1 block text-xs text-amber-700 dark:text-amber-300">
-                          서버 인증서(리프)로 보입니다. 「이 서버에서 CA 가져오기」로 Local CA를 다시 받으세요.
+                          회사망에서 보이는 서버 인증서를 고정한 상태입니다. Mac ca.crt와 달라도 이 PC에서는 연결할 수 있습니다.
                         </span>
                         )
                       : null}
@@ -232,6 +263,14 @@ export function AgentModeSettings({ compact = false }: { compact?: boolean }): R
               <button
                 type="button"
                 className="settings-btn-secondary rounded-full px-4 py-2 text-sm font-medium disabled:opacity-60"
+                disabled={busy || !address.trim() || !window.neoCalendar?.pinAgentPeerCertificate}
+                onClick={() => void pinPeerCert()}
+              >
+                지금 보이는 서버 인증서 고정
+              </button>
+              <button
+                type="button"
+                className="settings-btn-secondary rounded-full px-4 py-2 text-sm font-medium disabled:opacity-60"
                 disabled={busy || !trustedCa?.present || !window.neoCalendar?.clearAgentTrustedCa}
                 onClick={() => void clearCa()}
               >
@@ -242,9 +281,9 @@ export function AgentModeSettings({ compact = false }: { compact?: boolean }): R
           <ul className="list-disc space-y-1 pl-5 text-gcal-muted">
             <li>로컬 일정과 서버 일정은 서로 옮기지 않습니다. 전환해도 이 컴퓨터 데이터는 그대로입니다.</li>
             <li>회원·보안·서버·백업 관리는 Mac 앱 또는 Chrome에서 합니다. 이 모드에서는 숨깁니다.</li>
-            <li>자체 서명 HTTPS면 「이 서버에서 CA 가져오기」가 가장 확실합니다. 예전에 받아 둔 ca.crt는 이름이 같아도 Mac에서 인증서를 다시 만들면 통하지 않습니다.</li>
+            <li>집/일반망이면 CA(파일 또는 서버에서 가져오기)를 쓰고, 회사망에서 CA 검증이 실패하면 「지금 보이는 서버 인증서 고정」을 쓰세요.</li>
             <li>서버 주소는 Mac 서버 관리에 나온 주소나, 추가 호스트로 넣은 DDNS/공인 IP를 쓰세요. SAN에 없는 주소는 연결 테스트가 실패합니다.</li>
-            <li>확인 순서: 서버에서 CA 가져오기 → 연결 테스트 → 적용 → 로그인.</li>
+            <li>확인 순서: CA 또는 서버 인증서 고정 → 연결 테스트 → 적용 → 로그인.</li>
           </ul>
         </div>
       ) : null}

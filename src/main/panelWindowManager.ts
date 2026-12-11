@@ -59,8 +59,9 @@ type PanelSlot = PanelKind
 /**
  * Panels that only the user dismisses (X / Esc). The day-list preview is a reading
  * surface: it stays put while links, attachments and editors are opened from it.
+ * Settings stays open until the in-panel close button — no outside-click / soft closeAll.
  */
-const EXPLICIT_CLOSE_ONLY_SLOTS = new Set<PanelSlot>(['dayListPreview'])
+const EXPLICIT_CLOSE_ONLY_SLOTS = new Set<PanelSlot>(['dayListPreview', 'settings'])
 
 /**
  * Stay above the under-icons calendar as normal top-level windows (not WS_EX_TOPMOST),
@@ -608,10 +609,16 @@ export class PanelWindowManager {
       }
     }
     // Chrome toolbar: click the same button again to close the floating window.
-    if (
+    // Settings is explicit-close-only — reopen while open focuses, never toggles shut.
+    if (init.kind === 'settings') {
+      const existing = this.entriesBySlot.get('settings')
+      if (existing && isWinAlive(existing.win)) {
+        if (!existing.win.isFocused()) existing.win.focus()
+        return
+      }
+    } else if (
       init.kind === 'dayListPreview'
       || init.kind === 'search'
-      || init.kind === 'settings'
       || init.kind === 'exportOptions'
       || init.kind === 'footerHelp'
     ) {

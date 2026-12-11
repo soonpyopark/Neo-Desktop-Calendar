@@ -115,6 +115,8 @@ export type AgentTrustedCaInfo = {
   present: boolean
   subject?: string
   fingerprint256?: string
+  /** True when the stored PEM is an end-entity leaf pin (not Local CA). */
+  pinnedLeaf?: boolean
 }
 
 export type AgentStatus = {
@@ -344,6 +346,11 @@ export type NeoCalendarApi = {
   importAgentTrustedCa?: () => Promise<AgentTrustedCaInfo>
   /** Fetch the peer CA over TLS (no verify) from the given origin and store it. */
   importAgentTrustedCaFromOrigin?: (url: string) => Promise<AgentTrustedCaInfo>
+  /**
+   * Pin the exact leaf certificate currently presented by the origin (company SSL
+   * inspection / mismatched chain). Agent HTTPS then matches that fingerprint.
+   */
+  pinAgentPeerCertificate?: (url: string) => Promise<AgentTrustedCaInfo>
   clearAgentTrustedCa?: () => Promise<AgentTrustedCaInfo>
   onAgentStatusChanged?: (listener: (status: AgentStatus) => void) => () => void
   setIgnoreMouse: (ignore: boolean, options?: SetIgnoreMouseOptions) => void

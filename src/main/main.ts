@@ -7,6 +7,7 @@ import {
   agentTrustedCaInfo,
   clearAgentTrustedCa as removeAgentTrustedCaFile,
   fetchPeerCaPemFromOrigin,
+  fetchPeerLeafPemFromOrigin,
   parseAgentCaPem,
   readAgentTrustedCa,
   saveAgentTrustedCa,
@@ -808,6 +809,15 @@ function registerIpc(): void {
     const origin = String(input ?? '').trim()
     if (!origin) throw new Error('서버 주소를 먼저 입력하세요.')
     const pem = await fetchPeerCaPemFromOrigin(origin)
+    const info = saveAgentTrustedCa(app.getPath('userData'), pem)
+    agentCaPem = readAgentTrustedCa(app.getPath('userData'))
+    agent.bumpTlsTrust()
+    return info
+  })
+  nativeIpcMain.handle('agent:pin-peer-cert', async (_event, input: string) => {
+    const origin = String(input ?? '').trim()
+    if (!origin) throw new Error('서버 주소를 먼저 입력하세요.')
+    const pem = await fetchPeerLeafPemFromOrigin(origin)
     const info = saveAgentTrustedCa(app.getPath('userData'), pem)
     agentCaPem = readAgentTrustedCa(app.getPath('userData'))
     agent.bumpTlsTrust()
