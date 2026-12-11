@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   AgentStatus,
+  AgentTrustedCaInfo,
   AppSettings,
   ClickForwardHitZone,
   ClientHitRect,
@@ -36,6 +37,10 @@ const api: NeoCalendarApi = {
   getAgentStatus: () => ipcRenderer.invoke('agent:status') as Promise<AgentStatus>,
   testAgentConnection: (url) => ipcRenderer.invoke('agent:test', url),
   setAgentOrigin: (url) => ipcRenderer.invoke('agent:set-origin', url),
+  importAgentTrustedCa: () =>
+    ipcRenderer.invoke('agent:import-ca') as Promise<AgentTrustedCaInfo>,
+  clearAgentTrustedCa: () =>
+    ipcRenderer.invoke('agent:clear-ca') as Promise<AgentTrustedCaInfo>,
   onAgentStatusChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, status: AgentStatus): void => listener(status)
     ipcRenderer.on('agent:status-changed', handler)

@@ -2,6 +2,11 @@ import { useEffect, useState, type ReactElement } from 'react'
 import type { AgentStatus } from '../../../shared/ipc'
 import { useAppDialog } from './AppDialogProvider'
 
+function ipcErrorMessage(error: unknown, fallback: string): string {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : fallback
+  return raw.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
+}
+
 export function useAgentStatus(): AgentStatus | null {
   const [status, setStatus] = useState<AgentStatus | null>(null)
   useEffect(() => {
@@ -32,6 +37,7 @@ export function AgentModeSettings({ compact = false }: { compact?: boolean }): R
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const origin = status?.origin ?? null
+  const trustedCa = status?.trustedCa
   useEffect(() => {
     setMode(origin ? 'agent' : 'local')
     setAddress(origin ?? '')
@@ -56,7 +62,7 @@ export function AgentModeSettings({ compact = false }: { compact?: boolean }): R
     try {
       await api.setAgentOrigin(next)
     } catch (error) {
-      setMessage({ error: true, text: error instanceof Error ? error.message : '사용 방식을 바꾸지 못했습니다.' })
+      setMessage({ error: true, text: ipcErrorMessage(error, '사용 방식을 바꾸지 못했습니다.') })
     } finally {
       setBusy(false)
     }
@@ -73,7 +79,47 @@ export function AgentModeSettings({ compact = false }: { compact?: boolean }): R
       setTested({ input, origin: checked })
       setMessage({ error: false, text: '서버 연결이 확인되었습니다.' })
     } catch (error) {
-      setMessage({ error: true, text: error instanceof Error ? error.message : '서버에 연결할 수 없습니다.' })
+      setMessage({ error: true, text: ipcErrorMessage(error, '서버에 연결할 수 없습니다.') })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const importCa = async (): Promise<void> => {
+    const api = window.neoCalendar
+    if (!api.importAgentTrustedCa) return
+    setBusy(true)
+    setMessage(null)
+    try {
+      const info = await api.importAgentTrustedCa()
+      setTested(null)
+      setMessage({
+        error: false,
+        text: info.present
+          ? `앱에 CA를 넣었습니다${info.subject ? ` (${info.subject})` : ''}. 연결 테스트를 다시 하세요.`
+          : 'CA를 등록하지 못했습니다.'
+      })
+    } catch (error) {
+      setMessage({ error: true, text: ipcErrorMessage(error, 'CA를 넣지 못했습니다.') })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const clearCa = async (): Promise<void> => {
+    const api = window.neoCalendar
+    if (!api.clearAgentTrustedCa) return
+    const ok = await confirm('앱에 넣어 둔 CA 인증서를 제거할까요?', {
+      variant: 'danger',
+      confirmLabel: '제거'
+    })
+    if (!ok) return
+    setBusy(true)
+    setMessage(null)
+    try {
+      await api.clearAgentTrustedCa()
+      setTested(null)
+      setMessage({ error: false, text: '앱 CA를 제거했습니다.' })
+    } catch (error) {
+      setMessage({ error: true, text: ipcErrorMessage(error, 'CA를 제거하지 못했습니다.') })
     } finally {
       setBusy(false)
     }
@@ -115,12 +161,38 @@ export function AgentModeSettings({ compact = false }: { compact?: boolean }): R
               연결 테스트
             </button>
           </div>
+          <div className="rounded-md border border-[var(--gcal-border)] bg-gcal-page/40 px-3 py-2 space-y-2">
+            <p className="text-gcal-body">
+              앱 CA:{' '}
+              {trustedCa?.present
+                ? <span className="break-all">{trustedCa.subject ?? '등록됨'}</span>
+                : '없음 (Windows 루트 또는 아래 버튼으로 등록)'}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="settings-btn-secondary rounded-full px-4 py-2 text-sm font-medium disabled:opacity-60"
+                disabled={busy || !window.neoCalendar?.importAgentTrustedCa}
+                onClick={() => void importCa()}
+              >
+                앱에 CA 넣기…
+              </button>
+              <button
+                type="button"
+                className="settings-btn-secondary rounded-full px-4 py-2 text-sm font-medium disabled:opacity-60"
+                disabled={busy || !trustedCa?.present || !window.neoCalendar?.clearAgentTrustedCa}
+                onClick={() => void clearCa()}
+              >
+                앱 CA 제거
+              </button>
+            </div>
+          </div>
           <ul className="list-disc space-y-1 pl-5 text-gcal-muted">
             <li>로컬 일정과 서버 일정은 서로 옮기지 않습니다. 전환해도 이 컴퓨터 데이터는 그대로입니다.</li>
             <li>회원·보안·서버·백업 관리는 Mac 앱 또는 Chrome에서 합니다. 이 모드에서는 숨깁니다.</li>
-            <li>자체 서명 HTTPS면 Mac의 설정 → 서버 관리에서 ca.crt를 내보낸 뒤, 저장소를 직접 고르고 &quot;신뢰할 수 있는 루트 인증 기관&quot;에 넣으세요. 예전에 같은 이름으로 &quot;중간 인증 기관&quot;에 남은 인증서가 있으면 삭제하세요.</li>
+            <li>자체 서명 HTTPS면 Mac 설정 → 서버 관리에서 ca.crt를 내보낸 뒤, 「앱에 CA 넣기」로 등록하세요. 회사 PC처럼 Windows 루트 설치가 막혀도 에이전트 연결이 됩니다. (Chrome 경고는 별도로 루트 설치가 필요합니다.)</li>
             <li>서버 주소는 Mac 서버 관리에 나온 주소나, 추가 호스트로 넣은 DDNS/공인 IP를 쓰세요. SAN에 없는 주소는 연결 테스트가 실패합니다.</li>
-            <li>확인 순서: 연결 테스트 → 적용 → 로그인 → Chrome에서 수정 반영 → 바탕화면 퀵편집·첨부.</li>
+            <li>확인 순서: CA 등록(필요 시) → 연결 테스트 → 적용 → 로그인.</li>
           </ul>
         </div>
       ) : null}

@@ -1,0 +1,162 @@
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { X509Certificate } from 'node:crypto'
+import { getCACertificates } from 'node:tls'
+import type { AgentTrustedCaInfo } from '../../shared/ipc'
+
+const FILE_NAME = 'agent-ca.crt'
+
+export function agentTrustedCaPath(userData: string): string {
+  return join(userData, FILE_NAME)
+}
+
+function wrapPem(raw: string): string {
+  const text = raw.trim()
+  if (text.includes('BEGIN CERTIFICATE')) return text.includes('\n') ? `${text}\n` : text
+  return `-----BEGIN CERTIFICATE-----\n${text}\n-----END CERTIFICATE-----\n`
+}
+
+/** Accept a single X.509 CA (or self-signed) PEM; reject private keys / garbage. */
+export function parseAgentCaPem(raw: string): { pem: string; info: AgentTrustedCaInfo } {
+  const pem = wrapPem(raw)
+  let cert: X509Certificate
+  try {
+    cert = new X509Certificate(pem)
+  } catch {
+    throw new Error('CA 인증서 파일이 올바르지 않습니다. Mac에서 내보낸 ca.crt를 선택하세요.')
+  }
+  if (pem.includes('PRIVATE KEY')) {
+    throw new Error('개인키가 포함된 파일은 사용할 수 없습니다. ca.crt만 선택하세요.')
+  }
+  const subject = cert.subject || 'Neo CA'
+  return {
+    pem,
+    info: {
+      present: true,
+      subject,
+      fingerprint256: cert.fingerprint256
+    }
+  }
+}
+
+export function readAgentTrustedCa(userData: string): string | null {
+  const path = agentTrustedCaPath(userData)
+  if (!existsSync(path)) return null
+  try {
+    const parsed = parseAgentCaPem(readFileSync(path, 'utf8'))
+    return parsed.pem
+  } catch {
+    return null
+  }
+}
+
+export function agentTrustedCaInfo(userData: string): AgentTrustedCaInfo {
+  const path = agentTrustedCaPath(userData)
+  if (!existsSync(path)) return { present: false }
+  try {
+    return parseAgentCaPem(readFileSync(path, 'utf8')).info
+  } catch {
+    return { present: false }
+  }
+}
+
+export function saveAgentTrustedCa(userData: string, raw: string): AgentTrustedCaInfo {
+  const { pem, info } = parseAgentCaPem(raw)
+  writeFileSync(agentTrustedCaPath(userData), pem, 'utf8')
+  return info
+}
+
+export function clearAgentTrustedCa(userData: string): void {
+  const path = agentTrustedCaPath(userData)
+  if (existsSync(path)) unlinkSync(path)
+}
+
+/** System roots + optional app-imported CA (for `ws` / Node TLS). */
+export function agentTlsCaList(extraPem: string | null | undefined): string[] {
+  const list = [...getCACertificates('default'), ...getCACertificates('system')]
+  if (extraPem?.trim()) list.push(extraPem.trim())
+  return list
+}
+
+function certificatePemFromElectron(data: string): string {
+  const trimmed = String(data ?? '').trim()
+  if (!trimmed) return ''
+  return trimmed.includes('BEGIN CERTIFICATE')
+    ? trimmed
+    : `-----BEGIN CERTIFICATE-----\n${trimmed}\n-----END CERTIFICATE-----\n`
+}
+
+function certIssuedByCa(leafPem: string, caPem: string): boolean {
+  try {
+    const leaf = new X509Certificate(leafPem)
+    const ca = new X509Certificate(caPem)
+    return leaf.checkIssued(ca) && leaf.verify(ca.publicKey)
+  } catch {
+    return false
+  }
+}
+
+function hostnameAllowedByCert(hostname: string, leafPem: string): boolean {
+  try {
+    const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '')
+    if (!host) return false
+    const leaf = new X509Certificate(leafPem)
+    const san = String(leaf.subjectAltName ?? '')
+    const parts = san.split(',').map((p) => p.trim().toLowerCase()).filter(Boolean)
+    const isIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(':')
+    if (isIp) {
+      return parts.some((p) => p === `ip address:${host}`)
+    }
+    return parts.some((p) => {
+      if (!p.startsWith('dns:')) return false
+      const name = p.slice(4)
+      if (name === host) return true
+      if (name.startsWith('*.')) {
+        const suffix = name.slice(1) // .example.com
+        const idx = host.indexOf('.')
+        return idx > 0 && host.slice(idx) === suffix
+      }
+      return false
+    })
+  } catch {
+    return false
+  }
+}
+
+type ElectronCert = {
+  data: string
+  issuerCert?: ElectronCert
+}
+
+/**
+ * True when the presented leaf (or an issuer in the chain) is signed by our
+ * imported CA and the hostname/IP matches the leaf SAN.
+ */
+export function shouldTrustAgentCertificate(
+  hostname: string,
+  certificate: ElectronCert | null | undefined,
+  caPem: string | null | undefined
+): boolean {
+  if (!caPem?.trim() || !certificate?.data) return false
+  const leafPem = certificatePemFromElectron(certificate.data)
+  if (!leafPem || !hostnameAllowedByCert(hostname, leafPem)) return false
+
+  let current: ElectronCert | undefined = certificate
+  const seen = new Set<string>()
+  while (current?.data) {
+    const pem = certificatePemFromElectron(current.data)
+    if (!pem || seen.has(pem)) break
+    seen.add(pem)
+    if (certIssuedByCa(pem, caPem) || pem.trim() === caPem.trim()) return true
+    // Self-signed leaf that is our CA file itself.
+    try {
+      const a = new X509Certificate(pem).fingerprint256
+      const b = new X509Certificate(caPem).fingerprint256
+      if (a === b) return true
+    } catch {
+      /* continue */
+    }
+    current = current.issuerCert
+  }
+  return false
+}

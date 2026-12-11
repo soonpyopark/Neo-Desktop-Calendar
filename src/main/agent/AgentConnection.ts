@@ -1,6 +1,6 @@
-import { getCACertificates } from 'node:tls'
 import WebSocket from 'ws'
-import type { AgentStatus, AuthUser, LoginResult } from '../../shared/ipc'
+import type { AgentStatus, AgentTrustedCaInfo, AuthUser, LoginResult } from '../../shared/ipc'
+import { agentTlsCaList } from './agentTrustedCa'
 
 export type AgentProfile = { origin: string; rememberedToken?: string }
 type Dependencies = {
@@ -8,6 +8,8 @@ type Dependencies = {
   saveProfile: (profile: AgentProfile | null) => void
   protectToken: (token: string) => string | undefined
   unprotectToken: (token: string) => string | undefined
+  getTrustedCaPem: () => string | null
+  getTrustedCaInfo: () => AgentTrustedCaInfo
   onStoreChanged: () => void
   onAuthChanged: () => void
   onStatusChanged: (status: AgentStatus) => void
@@ -33,7 +35,7 @@ export function formatAgentConnectError(error: unknown): string {
     return '주소가 서버 인증서에 없습니다. Mac 서버의 LAN IP(예: https://192.168.x.x:3012)로 연결하거나, Mac에서 현재 접속용 IP를 넣은 뒤 인증서를 다시 만드세요. 공인 IP는 보통 인증서에 자동으로 들어가지 않습니다.'
   }
   if (isTlsTrustError(detail)) {
-    return 'HTTPS 인증서를 신뢰할 수 없습니다. Mac에서 내보낸 같은 ca.crt를 "신뢰할 수 있는 루트 인증 기관"에 넣고, 예전에 설치된 같은 이름 인증서가 "중간 인증 기관"에 남아 있으면 삭제하세요. 설치 후 앱을 다시 시작하세요.'
+    return 'HTTPS 인증서를 신뢰할 수 없습니다. 설정 → 고급에서 Mac이 내보낸 ca.crt를 「앱에 CA 넣기」로 등록하거나, Windows 「신뢰할 수 있는 루트 인증 기관」에 설치하세요. 중간 인증 기관에 같은 이름 인증서가 있으면 삭제하세요.'
   }
   return '서버에 연결할 수 없습니다. 주소와 Mac 서버의 실행 상태를 확인해 주세요.'
 }
@@ -68,7 +70,19 @@ export class AgentConnection {
   constructor(private readonly io: Dependencies) {}
 
   get status(): AgentStatus {
-    return { origin: this.profile?.origin ?? null, connected: this.connected, live: this.live }
+    return {
+      origin: this.profile?.origin ?? null,
+      connected: this.connected,
+      live: this.live,
+      trustedCa: this.io.getTrustedCaInfo()
+    }
+  }
+
+  /** After CA import/clear: refresh status and retry TLS with the new trust set. */
+  bumpTlsTrust(): void {
+    this.closeSocket()
+    this.io.onStatusChanged(this.status)
+    if (this.profile) this.schedule(0)
   }
 
   get authUser(): AuthUser | null {
@@ -174,7 +188,7 @@ export class AgentConnection {
     const socket = new WebSocket(endpoint, {
       handshakeTimeout: 5_000,
       maxPayload: 16_384,
-      ca: [...getCACertificates('default'), ...getCACertificates('system')]
+      ca: agentTlsCaList(this.io.getTrustedCaPem())
     })
     this.socket = socket
     socket.on('error', () => undefined)

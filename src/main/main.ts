@@ -1,8 +1,15 @@
-import { app, BrowserWindow, dialog, ipcMain as nativeIpcMain, net, powerMonitor, safeStorage, screen, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain as nativeIpcMain, net, powerMonitor, safeStorage, screen, session, shell } from 'electron'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { AuthService } from './auth'
 import { AgentConnection, type AgentProfile } from './agent/AgentConnection'
+import {
+  agentTrustedCaInfo,
+  clearAgentTrustedCa as removeAgentTrustedCaFile,
+  readAgentTrustedCa,
+  saveAgentTrustedCa,
+  shouldTrustAgentCertificate
+} from './agent/agentTrustedCa'
 import { callAgentCalendarRoute, isAgentRoutedChannel } from './agent/agentCalendarRoutes'
 import { readJsonFile, writeJsonAtomic } from './calendarStore/atomicJson'
 import { CalendarStore } from './calendarStore/CalendarStore'
@@ -187,6 +194,17 @@ let membersStore: MembersStore
 let settingsStore: SettingsStore
 let auth: AuthService
 let agent: AgentConnection
+/** App-imported Mac CA PEM for agent TLS (company PCs without OS root install). */
+let agentCaPem: string | null = null
+/** Created after `app.whenReady` — Session.fromPartition requires a ready app. */
+let agentSession: Electron.Session | null = null
+
+function getAgentSession(): Electron.Session {
+  if (!agentSession) {
+    agentSession = session.fromPartition('persist:neo-agent-tls')
+  }
+  return agentSession
+}
 let desktopMode: DesktopModeController
 /** Pending cold-start restore for the current main window (null once shown). */
 let restoreMainSession: (() => void) | null = null
@@ -758,6 +776,31 @@ function registerIpc(): void {
   }
   nativeIpcMain.handle('agent:status', () => agent.status)
   nativeIpcMain.handle('agent:test', (_event, input: string) => agent.test(String(input ?? '')))
+  nativeIpcMain.handle('agent:import-ca', async () => {
+    const owner = BrowserWindow.getFocusedWindow() ?? mainWindow
+    const options: Electron.OpenDialogOptions = {
+      title: 'Mac CA 인증서(ca.crt) 선택',
+      filters: [{ name: 'Certificate', extensions: ['crt', 'pem', 'cer'] }],
+      properties: ['openFile']
+    }
+    const result = await (owner && !owner.isDestroyed()
+      ? dialog.showOpenDialog(owner, options)
+      : dialog.showOpenDialog(options))
+    if (result.canceled || !result.filePaths[0]) {
+      throw new Error('CA 파일을 선택하지 않았습니다.')
+    }
+    const raw = await readFile(result.filePaths[0], 'utf8')
+    const info = saveAgentTrustedCa(app.getPath('userData'), raw)
+    agentCaPem = readAgentTrustedCa(app.getPath('userData'))
+    agent.bumpTlsTrust()
+    return info
+  })
+  nativeIpcMain.handle('agent:clear-ca', async () => {
+    removeAgentTrustedCaFile(app.getPath('userData'))
+    agentCaPem = null
+    agent.bumpTlsTrust()
+    return agentTrustedCaInfo(app.getPath('userData'))
+  })
   let switchingAgent = false
   nativeIpcMain.handle('agent:set-origin', async (_event, input: string | null) => {
     if (switchingAgent) throw new Error('사용 방식을 전환하는 중입니다.')
@@ -1706,8 +1749,23 @@ function bootApp(): void {
   }
   syncLoginItemFromStore(calendarStore)
   const agentProfilePath = join(app.getPath('userData'), 'agent-connection.json')
+  const agentUserData = app.getPath('userData')
+  agentCaPem = readAgentTrustedCa(agentUserData)
+  getAgentSession().setCertificateVerifyProc((request, callback) => {
+    if (shouldTrustAgentCertificate(request.hostname, request.certificate, agentCaPem)) {
+      callback(0)
+      return
+    }
+    callback(-3)
+  })
   agent = new AgentConnection({
-    fetch: (input, init) => net.fetch(input instanceof URL ? input.href : input, init),
+    fetch: (input, init) => {
+      const url = input instanceof URL ? input.href : String(input)
+      return net.fetch(url, {
+        ...(init ?? {}),
+        session: getAgentSession()
+      } as Parameters<typeof net.fetch>[1])
+    },
     saveProfile: (profile) => writeJsonAtomic(agentProfilePath, profile),
     protectToken: (token) => {
       if (!safeStorage.isEncryptionAvailable() || safeStorage.getSelectedStorageBackend?.() === 'basic_text') return undefined
@@ -1716,6 +1774,8 @@ function bootApp(): void {
     unprotectToken: (token) => {
       try { return safeStorage.decryptString(Buffer.from(token, 'base64')) } catch { return undefined }
     },
+    getTrustedCaPem: () => agentCaPem,
+    getTrustedCaInfo: () => agentTrustedCaInfo(agentUserData),
     onStoreChanged: notifyRendererStoreChanged,
     onAuthChanged: notifyAuthChanged,
     onStatusChanged: (status) => {

@@ -111,7 +111,18 @@ export type LoginResult =
   | { ok: true; user: AuthUser }
   | { ok: false; error: string; locked?: boolean; retryAfterSec?: number }
 
-export type AgentStatus = { origin: string | null; connected: boolean; live: boolean }
+export type AgentTrustedCaInfo = {
+  present: boolean
+  subject?: string
+  fingerprint256?: string
+}
+
+export type AgentStatus = {
+  origin: string | null
+  connected: boolean
+  live: boolean
+  trustedCa: AgentTrustedCaInfo
+}
 
 export type DesktopEmbedIssue =
   | 'explorer-not-ready'
@@ -330,6 +341,8 @@ export type NeoCalendarApi = {
   getAgentStatus?: () => Promise<AgentStatus>
   testAgentConnection?: (url: string) => Promise<{ origin: string }>
   setAgentOrigin?: (url: string | null) => Promise<void>
+  importAgentTrustedCa?: () => Promise<AgentTrustedCaInfo>
+  clearAgentTrustedCa?: () => Promise<AgentTrustedCaInfo>
   onAgentStatusChanged?: (listener: (status: AgentStatus) => void) => () => void
   setIgnoreMouse: (ignore: boolean, options?: SetIgnoreMouseOptions) => void
   /**

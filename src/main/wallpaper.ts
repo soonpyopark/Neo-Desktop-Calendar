@@ -9,6 +9,11 @@ import type { DesktopEmbedIssue, WidgetBounds } from '../shared/ipc'
  * Principle #1: WorkerW SetParent (under icons).
  * Multi-monitor: WorkerW usually spans the virtual desktop; child position
  * is parent-relative via ScreenToClient / physical rect subtraction.
+ *
+ * Win11 24H2+ / 25H2 / 26H2 (“raised desktop”): SHELLDLL_DefView stays under
+ * Progman and the wallpaper host is a Progman *child* WorkerW. Spawning that
+ * host requires SendMessageTimeout(Progman, 0x052C, 0xD, 1). Classic Win10
+ * keeps DefView on a top-level WorkerW and uses (0, 0).
  */
 
 const HWND_TOP = 0
@@ -34,6 +39,7 @@ type User32Api = {
   GetWindowRect: (...args: unknown[]) => unknown
   ScreenToClient: (...args: unknown[]) => unknown
   IsWindow: (...args: unknown[]) => unknown
+  GetClassNameW: (...args: unknown[]) => unknown
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   EnumWindowsProc: any
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -46,9 +52,12 @@ let user32Api: User32Api | null = null
 let embeddedHwnd: bigint | null = null
 let cachedWorkerW = 0n
 let spawnedForShell: string | null = null
+let lastWorkerSpawnAt = 0
 let embeddedFootprint: WidgetBounds | null = null
 let lastOriginMismatch: string | null = null
 const POSITION_TOLERANCE_PX = 4
+/** Explorer sometimes finishes WorkerW late; allow another 0x052C after this gap. */
+const WORKER_RESPAWN_GAP_MS = 5000
 
 function hwndFromBuffer(handle: Buffer): bigint {
   return process.arch === 'x64' || process.arch === 'arm64'
@@ -118,6 +127,7 @@ function getUser32(): User32Api {
       koffi.inout(koffi.pointer(POINT))
     ]),
     IsWindow: user32.func('IsWindow', 'bool', ['void *']),
+    GetClassNameW: user32.func('GetClassNameW', 'int', ['void *', 'void *', 'int']),
     EnumWindowsProc,
     RECT,
     POINT
@@ -141,11 +151,48 @@ function windowProcessId(hwnd: bigint): number {
   return pid[0] ?? 0
 }
 
+function windowClassName(hwnd: bigint): string {
+  if (!hwnd) return ''
+  try {
+    const buf = Buffer.alloc(512)
+    const n = Number(getUser32().GetClassNameW(hwnd, buf, 256) ?? 0)
+    if (!n) return ''
+    return buf.toString('utf16le', 0, n * 2)
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Progman HWND. Prefer FindWindowW; fall back to EnumWindows — some Windows
+ * builds fail the class-name FindWindow path even when Progman exists.
+ */
+function findProgman(): bigint {
+  const api = getUser32()
+  const direct = asHwnd(api.FindWindowW('Progman', null))
+  if (direct !== 0n) return direct
+  let found = 0n
+  const callback = koffi.register((topHwnd: unknown) => {
+    const top = asHwnd(topHwnd)
+    if (windowClassName(top) === 'Progman') {
+      found = top
+      return false
+    }
+    return true
+  }, koffi.pointer(api.EnumWindowsProc as never))
+  try {
+    api.EnumWindows(callback, 0)
+  } finally {
+    koffi.unregister(callback)
+  }
+  return found
+}
+
 /** Changes when Explorer replaces its desktop shell, even without a display event. */
 export function getDesktopShellIdentity(): string | null {
   if (process.platform !== 'win32') return null
   try {
-    const progman = asHwnd(getUser32().FindWindowW('Progman', null))
+    const progman = findProgman()
     const desktop = findDesktopShellWindow()
     const pid = progman ? windowProcessId(progman) : 0
     return pid && desktop && windowProcessId(desktop) === pid
@@ -156,14 +203,49 @@ export function getDesktopShellIdentity(): string | null {
   }
 }
 
+function windowArea(hwnd: bigint): number {
+  const rect = getWindowScreenRectPhysical(hwnd)
+  if (!rect) return 0
+  const w = rect.right - rect.left
+  const h = rect.bottom - rect.top
+  return w > 0 && h > 0 ? w * h : 0
+}
+
+/** Win11 raised desktop: DefView is a direct child of Progman. */
+function isRaisedDesktop(progman: bigint): boolean {
+  if (progman === 0n) return false
+  return asHwnd(getUser32().FindWindowExW(progman, 0n, 'SHELLDLL_DefView', null)) !== 0n
+}
+
 /**
- * Locate an existing WorkerW behind SHELLDLL_DefView. Does not send 0x052C —
- * that message recreates the desktop host and can scatter icons, especially
- * when Explorer is still laying out a multi-monitor session at logon.
+ * Largest WorkerW child of Progman. Tiny Explorer WorkerWs (tooltips / chrome)
+ * are ignored — wallpaper hosts span most of the virtual desktop.
  */
-function findExistingWorkerW(): bigint {
+function findProgmanChildWorkerW(progman: bigint): bigint {
+  if (progman === 0n) return 0n
   const api = getUser32()
-  const progman = asHwnd(api.FindWindowW('Progman', null))
+  let best = 0n
+  let bestArea = 0
+  let child = 0n
+  for (;;) {
+    child = asHwnd(api.FindWindowExW(progman, child, 'WorkerW', null))
+    if (child === 0n) break
+    const area = windowArea(child)
+    if (area > bestArea) {
+      best = child
+      bestArea = area
+    }
+  }
+  // Require a real wallpaper plane (roughly ≥ one HD monitor).
+  return bestArea >= 800 * 600 ? best : 0n
+}
+
+/**
+ * Classic top-level WorkerW after the DefView host. Does not send 0x052C.
+ */
+function findClassicTopLevelWorkerW(): bigint {
+  const api = getUser32()
+  const progman = findProgman()
   const shellPid = progman ? windowProcessId(progman) : 0
   if (!shellPid) return 0n
   let workerw = 0n
@@ -191,8 +273,24 @@ function findExistingWorkerW(): bigint {
     koffi.unregister(callback)
   }
 
-  if (workerw !== 0n) return workerw
-  return asHwnd(api.FindWindowExW(progman, 0n, 'WorkerW', null))
+  return workerw !== 0n && windowArea(workerw) >= 800 * 600 ? workerw : 0n
+}
+
+/**
+ * Locate an existing wallpaper WorkerW. Does not send 0x052C —
+ * that message recreates the desktop host and can scatter icons, especially
+ * when Explorer is still laying out a multi-monitor session at logon.
+ */
+function findExistingWorkerW(): bigint {
+  const progman = findProgman()
+  if (progman === 0n) return 0n
+
+  // Raised desktop (24H2+): wallpaper host is a Progman child WorkerW.
+  const child = findProgmanChildWorkerW(progman)
+  if (child !== 0n) return child
+
+  // Classic: top-level WorkerW after DefView host.
+  return findClassicTopLevelWorkerW()
 }
 
 /** Progman + SHELLDLL_DefView exist — Explorer finished the desktop shell. */
@@ -203,27 +301,53 @@ export function isExplorerDesktopReady(): boolean {
 /**
  * Find the WorkerW that sits behind SHELLDLL_DefView.
  * Reuse Explorer's existing host first. Spawn only when it is missing and
- * the desktop shell is already up — never on every topology / embed call.
+ * the desktop shell is already up — throttle re-requests so recovery retries
+ * can recover after a late Explorer layout (Win11 multi-monitor / 26H2).
  */
 function findWorkerW(shellIdentity: string): bigint {
   let workerw = findExistingWorkerW()
-  if (workerw || spawnedForShell === shellIdentity) return workerw
+  if (workerw) return workerw
 
   const api = getUser32()
-  const progman = asHwnd(api.FindWindowW('Progman', null))
+  const progman = findProgman()
   if (progman === 0n) return 0n
 
-  // Never send (0xD, 0x1); that variant can rebuild the icon layout.
+  const now = Date.now()
+  const canSpawn =
+    spawnedForShell !== shellIdentity || now - lastWorkerSpawnAt >= WORKER_RESPAWN_GAP_MS
+  if (!canSpawn) return 0n
+
+  const raised = isRaisedDesktop(progman)
   spawnedForShell = shellIdentity
-  console.log('[wallpaper] WorkerW missing — requesting host once for this Explorer shell')
-  api.SendMessageTimeoutW(progman, WM_SPAWN_WORKERW, 0n, 0n, SMTO_ABORTIFHUNG, 300, null)
+  lastWorkerSpawnAt = now
+  console.log(
+    `[wallpaper] WorkerW missing — requesting ${raised ? 'raised-desktop (0xD,1)' : 'classic (0,0)'} host`
+  )
+  // Win11 24H2+: (0xD, 1) creates the Progman-child wallpaper WorkerW.
+  // Classic Win10: (0, 0) creates the top-level WorkerW after DefView.
+  api.SendMessageTimeoutW(
+    progman,
+    WM_SPAWN_WORKERW,
+    raised ? 0xdn : 0n,
+    raised ? 0x1n : 0n,
+    SMTO_ABORTIFHUNG,
+    1000,
+    null
+  )
   workerw = findExistingWorkerW()
+  if (workerw) return workerw
+
+  // Some shells need the classic spawn after a failed raised attempt (or vice versa).
+  if (raised) {
+    api.SendMessageTimeoutW(progman, WM_SPAWN_WORKERW, 0n, 0n, SMTO_ABORTIFHUNG, 1000, null)
+    workerw = findExistingWorkerW()
+  }
   return workerw
 }
 
 function findDesktopShellWindow(): bigint {
   const api = getUser32()
-  const progman = asHwnd(api.FindWindowW('Progman', null))
+  const progman = findProgman()
   if (progman !== 0n && asHwnd(api.FindWindowExW(progman, 0n, 'SHELLDLL_DefView', null)) !== 0n) {
     return progman
   }
@@ -421,6 +545,23 @@ export function getWindowDipScreenBounds(win: BrowserWindow): WidgetBounds | nul
   }
 }
 
+/**
+ * Last-resort host when no wallpaper WorkerW exists: parent under Progman and
+ * push the window below SHELLDLL_DefView so icons stay on top (Win11 24H2+).
+ */
+function resolveWallpaperParent(shellIdentity: string): { parent: bigint; insertAfter: bigint } | null {
+  const workerw = findWorkerW(shellIdentity)
+  if (workerw) return { parent: workerw, insertAfter: 0n }
+
+  const api = getUser32()
+  const progman = findProgman()
+  if (progman === 0n) return null
+  const defView = asHwnd(api.FindWindowExW(progman, 0n, 'SHELLDLL_DefView', null))
+  if (defView === 0n) return null
+  console.log('[wallpaper] Using Progman + DefView Z-order fallback (no WorkerW host)')
+  return { parent: progman, insertAfter: defView }
+}
+
 export function setAsWallpaper(win: BrowserWindow, bounds?: WidgetBounds): DesktopEmbedIssue | null {
   if (process.platform !== 'win32') {
     return 'host-unavailable'
@@ -440,8 +581,9 @@ export function setAsWallpaper(win: BrowserWindow, bounds?: WidgetBounds): Deskt
     const shellIdentity = getDesktopShellIdentity()
     if (!shellIdentity) return 'explorer-not-ready'
     if (!isWindowAlive(hwnd)) return 'connection-lost'
-    const workerw = findWorkerW(shellIdentity)
-    if (!workerw) return 'host-unavailable'
+    const host = resolveWallpaperParent(shellIdentity)
+    if (!host) return 'host-unavailable'
+    const { parent: workerw, insertAfter } = host
     const target = dipBoundsToPhysical(footprint)
     if (!fitsWallpaperHost(workerw, target)) return 'placement-failed'
     win.setAlwaysOnTop(false)
@@ -452,6 +594,18 @@ export function setAsWallpaper(win: BrowserWindow, bounds?: WidgetBounds): Deskt
     }
     // SetParent returns the old parent (which may be null), not a success flag.
     if (asHwnd(api.GetAncestor(hwnd, GA_PARENT)) !== workerw) return 'parent-rejected'
+    if (insertAfter !== 0n) {
+      // Place calendar below DefView so desktop icons stay clickable above us.
+      api.SetWindowPos(
+        hwnd,
+        insertAfter,
+        0,
+        0,
+        0,
+        0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW
+      )
+    }
     if (!placeVerifiedWallpaperChild(hwnd, workerw, target)) return 'placement-failed'
     cachedWorkerW = workerw
     embeddedHwnd = hwnd
@@ -459,7 +613,9 @@ export function setAsWallpaper(win: BrowserWindow, bounds?: WidgetBounds): Deskt
     console.log(`[wallpaper] ${alreadyAttached ? 'Repositioned on' : 'Attached to'} WorkerW`, {
       footprint,
       displayId: display.id,
-      scaleFactor: display.scaleFactor
+      scaleFactor: display.scaleFactor,
+      parent: workerw.toString(),
+      insertAfter: insertAfter ? insertAfter.toString() : null
     })
     return null
   } catch (error) {
