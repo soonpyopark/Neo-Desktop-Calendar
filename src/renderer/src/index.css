@@ -370,7 +370,7 @@ textarea {
 }
 
 .is-header-collapsed .app-chrome-brand-label {
-  font-size: clamp(0.75rem, 3.8cqi, 1.375rem);
+  font-size: clamp(0.75rem, 3.8cqi, 1.125rem);
 }
 
 .is-header-collapsed .app-chrome-auth button {
