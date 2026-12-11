@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain as nativeIpcMain, net, powerMonitor, safeStorage, screen, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain as nativeIpcMain, powerMonitor, safeStorage, screen, session, shell } from 'electron'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { AuthService } from './auth'
@@ -10,6 +10,7 @@ import {
   saveAgentTrustedCa,
   shouldTrustAgentCertificate
 } from './agent/agentTrustedCa'
+import { createAgentFetch } from './agent/agentFetch'
 import { callAgentCalendarRoute, isAgentRoutedChannel } from './agent/agentCalendarRoutes'
 import { readJsonFile, writeJsonAtomic } from './calendarStore/atomicJson'
 import { CalendarStore } from './calendarStore/CalendarStore'
@@ -1759,13 +1760,10 @@ function bootApp(): void {
     callback(-3)
   })
   agent = new AgentConnection({
-    fetch: (input, init) => {
-      const url = input instanceof URL ? input.href : String(input)
-      return net.fetch(url, {
-        ...(init ?? {}),
-        session: getAgentSession()
-      } as Parameters<typeof net.fetch>[1])
-    },
+    fetch: createAgentFetch({
+      getSession: getAgentSession,
+      getTrustedCaPem: () => agentCaPem
+    }),
     saveProfile: (profile) => writeJsonAtomic(agentProfilePath, profile),
     protectToken: (token) => {
       if (!safeStorage.isEncryptionAvailable() || safeStorage.getSelectedStorageBackend?.() === 'basic_text') return undefined
