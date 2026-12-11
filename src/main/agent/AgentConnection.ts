@@ -1,6 +1,5 @@
 import WebSocket from 'ws'
 import type { AgentStatus, AgentTrustedCaInfo, AuthUser, LoginResult } from '../../shared/ipc'
-import { agentTlsCaList } from './agentTrustedCa'
 
 export type AgentProfile = { origin: string; rememberedToken?: string }
 type Dependencies = {
@@ -22,21 +21,46 @@ export class AgentHttpError extends Error {
 }
 
 function isTlsTrustError(detail: string): boolean {
-  return /CERT|SSL|TLS|UNABLE_TO_VERIFY|SELF[_ ]?SIGNED|AUTHORITY_INVALID|DEPTH_ZERO|ERR_CERT|certificate/i.test(detail)
+  return /CERT|SSL|TLS|UNABLE_TO_VERIFY|SELF[_ ]?SIGNED|AUTHORITY_INVALID|DEPTH_ZERO|ERR_CERT|certificate|UNABLE_TO_GET_ISSUER/i.test(detail)
 }
 
 function isTlsNameMismatch(detail: string): boolean {
-  return /COMMON_NAME_INVALID|CERT_INVALID_NAME|hostname|alt.?name|ERR_CERT_COMMON_NAME/i.test(detail)
+  return /COMMON_NAME_INVALID|CERT_INVALID_NAME|hostname\/IP does not match|alt.?name|ERR_CERT_COMMON_NAME|ERR_TLS_CERT_ALTNAME/i.test(detail)
+}
+
+/** undici wraps TLS failures as `fetch failed` + `error.cause`. */
+function errorDetail(error: unknown): string {
+  const parts: string[] = []
+  let current: unknown = error
+  for (let i = 0; i < 5 && current; i += 1) {
+    if (current instanceof Error) {
+      if (current.message) parts.push(current.message)
+      const code = (current as Error & { code?: string }).code
+      if (code) parts.push(code)
+      current = (current as Error & { cause?: unknown }).cause
+      continue
+    }
+    parts.push(String(current))
+    break
+  }
+  return parts.join(' | ')
 }
 
 export function formatAgentConnectError(error: unknown): string {
-  const detail = `${error instanceof Error ? error.message : error}`
+  const detail = errorDetail(error)
   if (isTlsNameMismatch(detail)) {
     return '주소가 서버 인증서에 없습니다. Mac 서버의 LAN IP(예: https://192.168.x.x:3012)로 연결하거나, Mac에서 현재 접속용 IP를 넣은 뒤 인증서를 다시 만드세요. 공인 IP는 보통 인증서에 자동으로 들어가지 않습니다.'
   }
   if (isTlsTrustError(detail)) {
-    return 'HTTPS 인증서를 신뢰할 수 없습니다. 설정 → 고급에서 Mac이 내보낸 ca.crt를 「앱에 CA 넣기」로 등록하거나, Windows 「신뢰할 수 있는 루트 인증 기관」에 설치하세요. 중간 인증 기관에 같은 이름 인증서가 있으면 삭제하세요.'
+    return 'HTTPS 인증서를 신뢰할 수 없습니다. 설정 → 고급에서 Mac이 내보낸 최신 ca.crt를 「앱에 CA 넣기」로 다시 등록하세요. (인증서를 다시 만든 뒤에는 예전 ca.crt는 통하지 않습니다.) Windows 루트에 넣을 수도 있습니다.'
   }
+  if (/abort|timeout|TimeoutError|UND_ERR_CONNECT_TIMEOUT|ETIMEDOUT/i.test(detail)) {
+    return '서버 응답이 없습니다. 주소·포트와 Mac 서버 실행, 회사망의 3012 허용 여부를 확인해 주세요.'
+  }
+  if (/ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|ECONNRESET/i.test(detail)) {
+    return '서버에 연결할 수 없습니다. 주소와 Mac 서버의 실행 상태를 확인해 주세요.'
+  }
+  console.warn('[agent] connect error', detail)
   return '서버에 연결할 수 없습니다. 주소와 Mac 서버의 실행 상태를 확인해 주세요.'
 }
 
@@ -185,10 +209,12 @@ export class AgentConnection {
     if (this.socket) return
     const endpoint = new URL('/ws', origin)
     endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'
+    const caPem = this.io.getTrustedCaPem()?.trim()
     const socket = new WebSocket(endpoint, {
       handshakeTimeout: 5_000,
       maxPayload: 16_384,
-      ca: agentTlsCaList(this.io.getTrustedCaPem())
+      // App CA only when registered; otherwise Node/ws uses the default trust store.
+      ...(caPem ? { ca: [caPem] } : {})
     })
     this.socket = socket
     socket.on('error', () => undefined)

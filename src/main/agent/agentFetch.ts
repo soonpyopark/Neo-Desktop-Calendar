@@ -1,6 +1,5 @@
 import { Agent, fetch as undiciFetch } from 'undici'
 import type { Session } from 'electron'
-import { agentTlsCaList } from './agentTrustedCa'
 
 type FetchFn = typeof globalThis.fetch
 
@@ -9,6 +8,8 @@ type FetchFn = typeof globalThis.fetch
  * Without it, use Chromium session.fetch so OS roots / proxies still apply.
  *
  * Note: `net.fetch(url, { session })` does not honor the session; use `ses.fetch`.
+ * When a CA is registered, trust *only* that PEM — mixing OS roots is unnecessary
+ * for Neo's private CA and can fail on locked-down company PCs.
  */
 export function createAgentFetch(options: {
   getSession: () => Session
@@ -22,7 +23,10 @@ export function createAgentFetch(options: {
     cachedAgent?.close().catch(() => undefined)
     cachedKey = caPem
     cachedAgent = new Agent({
-      connect: { ca: agentTlsCaList(caPem) }
+      connect: {
+        ca: [caPem],
+        rejectUnauthorized: true
+      }
     })
     return cachedAgent
   }
