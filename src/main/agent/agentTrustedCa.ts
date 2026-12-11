@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { X509Certificate } from 'node:crypto'
-import { getCACertificates } from 'node:tls'
+import tls, { getCACertificates } from 'node:tls'
 import type { AgentTrustedCaInfo } from '../../shared/ipc'
 
 const FILE_NAME = 'agent-ca.crt'
@@ -69,6 +69,83 @@ export function saveAgentTrustedCa(userData: string, raw: string): AgentTrustedC
 export function clearAgentTrustedCa(userData: string): void {
   const path = agentTrustedCaPath(userData)
   if (existsSync(path)) unlinkSync(path)
+}
+
+function derToPem(raw: Buffer): string {
+  const b64 = raw.toString('base64')
+  const lines = b64.match(/.{1,64}/g) ?? [b64]
+  return `-----BEGIN CERTIFICATE-----\n${lines.join('\n')}\n-----END CERTIFICATE-----\n`
+}
+
+function isIpv4Host(host: string): boolean {
+  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
+}
+
+/**
+ * Connect once without verifying, then take the issuer CA from the peer chain.
+ * Same risk profile as Chrome “안전하지 않음으로 이동” — intended for Neo’s private CA.
+ */
+export async function fetchPeerCaPemFromOrigin(origin: string): Promise<string> {
+  let url: URL
+  try {
+    url = new URL(origin.trim())
+  } catch {
+    throw new Error('서버 주소가 올바르지 않습니다.')
+  }
+  if (url.protocol !== 'https:') {
+    throw new Error('HTTPS 주소에서만 CA를 가져올 수 있습니다.')
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, '')
+  const port = Number(url.port || 443)
+  if (!host || !Number.isFinite(port)) {
+    throw new Error('서버 주소가 올바르지 않습니다.')
+  }
+
+  return await new Promise<string>((resolve, reject) => {
+    const sock = tls.connect(
+      {
+        host,
+        port,
+        // Node forbids IP literals as TLS SNI.
+        ...(isIpv4Host(host) ? {} : { servername: host }),
+        rejectUnauthorized: false,
+        timeout: 8_000
+      },
+      () => {
+        try {
+          const leaf = sock.getPeerCertificate(true)
+          if (!leaf?.raw) throw new Error('서버 인증서를 받지 못했습니다.')
+          const issuer = leaf.issuerCertificate
+          const caRaw =
+            issuer && issuer !== leaf && issuer.raw
+              ? Buffer.from(issuer.raw)
+              : Buffer.from(leaf.raw)
+          const pem = derToPem(caRaw)
+          parseAgentCaPem(pem)
+          sock.end()
+          resolve(pem)
+        } catch (error) {
+          sock.destroy()
+          reject(
+            error instanceof Error
+              ? error
+              : new Error('서버 CA를 읽지 못했습니다.')
+          )
+        }
+      }
+    )
+    sock.on('timeout', () => {
+      sock.destroy()
+      reject(new Error('서버 응답이 없습니다. 주소와 Mac 서버 실행 상태를 확인해 주세요.'))
+    })
+    sock.on('error', (error) => {
+      reject(
+        error instanceof Error
+          ? error
+          : new Error('서버에 연결할 수 없습니다.')
+      )
+    })
+  })
 }
 
 /** System roots + optional app-imported CA (for `ws` / Node TLS). */

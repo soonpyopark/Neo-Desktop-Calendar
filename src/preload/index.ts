@@ -39,6 +39,8 @@ const api: NeoCalendarApi = {
   setAgentOrigin: (url) => ipcRenderer.invoke('agent:set-origin', url),
   importAgentTrustedCa: () =>
     ipcRenderer.invoke('agent:import-ca') as Promise<AgentTrustedCaInfo>,
+  importAgentTrustedCaFromOrigin: (url) =>
+    ipcRenderer.invoke('agent:import-ca-from-origin', url) as Promise<AgentTrustedCaInfo>,
   clearAgentTrustedCa: () =>
     ipcRenderer.invoke('agent:clear-ca') as Promise<AgentTrustedCaInfo>,
   onAgentStatusChanged: (listener) => {

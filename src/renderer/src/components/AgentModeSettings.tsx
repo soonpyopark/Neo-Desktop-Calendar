@@ -104,6 +104,36 @@ export function AgentModeSettings({ compact = false }: { compact?: boolean }): R
       setBusy(false)
     }
   }
+  const importCaFromServer = async (): Promise<void> => {
+    const api = window.neoCalendar
+    if (!api.importAgentTrustedCaFromOrigin) return
+    const input = address.trim()
+    if (!input) {
+      setMessage({ error: true, text: '서버 주소를 먼저 입력하세요.' })
+      return
+    }
+    const ok = await confirm(
+      '입력한 서버에서 CA 인증서를 가져옵니다. Chrome에서 “안전하지 않음으로 이동”하는 것과 같이, 그 순간 연결을 가로채면 잘못된 CA가 들어갈 수 있습니다. 이어서 연결 테스트를 하세요.',
+      { confirmLabel: '가져오기' }
+    )
+    if (!ok) return
+    setBusy(true)
+    setMessage(null)
+    try {
+      const info = await api.importAgentTrustedCaFromOrigin(input)
+      setTested(null)
+      setMessage({
+        error: false,
+        text: info.present
+          ? `서버 CA를 앱에 넣었습니다${info.fingerprint256 ? ` · ${info.fingerprint256}` : ''}. 연결 테스트를 다시 하세요.`
+          : '서버 CA를 등록하지 못했습니다.'
+      })
+    } catch (error) {
+      setMessage({ error: true, text: ipcErrorMessage(error, '서버 CA를 가져오지 못했습니다.') })
+    } finally {
+      setBusy(false)
+    }
+  }
   const clearCa = async (): Promise<void> => {
     const api = window.neoCalendar
     if (!api.clearAgentTrustedCa) return
@@ -165,17 +195,32 @@ export function AgentModeSettings({ compact = false }: { compact?: boolean }): R
             <p className="text-gcal-body">
               앱 CA:{' '}
               {trustedCa?.present
-                ? <span className="break-all">{trustedCa.subject ?? '등록됨'}</span>
-                : '없음 (Windows 루트 또는 아래 버튼으로 등록)'}
+                ? (
+                  <span className="break-all">
+                    {trustedCa.subject ?? '등록됨'}
+                    {trustedCa.fingerprint256
+                      ? <span className="block text-xs text-gcal-muted mt-0.5">{trustedCa.fingerprint256}</span>
+                      : null}
+                  </span>
+                  )
+                : '없음 (아래 버튼으로 등록)'}
             </p>
             <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="settings-btn-secondary rounded-full px-4 py-2 text-sm font-medium disabled:opacity-60"
+                disabled={busy || !address.trim() || !window.neoCalendar?.importAgentTrustedCaFromOrigin}
+                onClick={() => void importCaFromServer()}
+              >
+                이 서버에서 CA 가져오기
+              </button>
               <button
                 type="button"
                 className="settings-btn-secondary rounded-full px-4 py-2 text-sm font-medium disabled:opacity-60"
                 disabled={busy || !window.neoCalendar?.importAgentTrustedCa}
                 onClick={() => void importCa()}
               >
-                앱에 CA 넣기…
+                파일로 CA 넣기…
               </button>
               <button
                 type="button"
@@ -190,9 +235,9 @@ export function AgentModeSettings({ compact = false }: { compact?: boolean }): R
           <ul className="list-disc space-y-1 pl-5 text-gcal-muted">
             <li>로컬 일정과 서버 일정은 서로 옮기지 않습니다. 전환해도 이 컴퓨터 데이터는 그대로입니다.</li>
             <li>회원·보안·서버·백업 관리는 Mac 앱 또는 Chrome에서 합니다. 이 모드에서는 숨깁니다.</li>
-            <li>자체 서명 HTTPS면 Mac 설정 → 서버 관리에서 ca.crt를 내보낸 뒤, 「앱에 CA 넣기」로 등록하세요. 회사 PC처럼 Windows 루트 설치가 막혀도 에이전트 연결이 됩니다. (Chrome 경고는 별도로 루트 설치가 필요합니다.)</li>
+            <li>자체 서명 HTTPS면 「이 서버에서 CA 가져오기」가 가장 확실합니다. 예전에 받아 둔 ca.crt는 이름이 같아도 Mac에서 인증서를 다시 만들면 통하지 않습니다.</li>
             <li>서버 주소는 Mac 서버 관리에 나온 주소나, 추가 호스트로 넣은 DDNS/공인 IP를 쓰세요. SAN에 없는 주소는 연결 테스트가 실패합니다.</li>
-            <li>확인 순서: CA 등록(필요 시) → 연결 테스트 → 적용 → 로그인.</li>
+            <li>확인 순서: 서버에서 CA 가져오기 → 연결 테스트 → 적용 → 로그인.</li>
           </ul>
         </div>
       ) : null}

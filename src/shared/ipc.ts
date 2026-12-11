@@ -342,6 +342,8 @@ export type NeoCalendarApi = {
   testAgentConnection?: (url: string) => Promise<{ origin: string }>
   setAgentOrigin?: (url: string | null) => Promise<void>
   importAgentTrustedCa?: () => Promise<AgentTrustedCaInfo>
+  /** Fetch the peer CA over TLS (no verify) from the given origin and store it. */
+  importAgentTrustedCaFromOrigin?: (url: string) => Promise<AgentTrustedCaInfo>
   clearAgentTrustedCa?: () => Promise<AgentTrustedCaInfo>
   onAgentStatusChanged?: (listener: (status: AgentStatus) => void) => () => void
   setIgnoreMouse: (ignore: boolean, options?: SetIgnoreMouseOptions) => void

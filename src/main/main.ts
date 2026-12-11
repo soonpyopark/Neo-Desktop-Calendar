@@ -6,6 +6,7 @@ import { AgentConnection, type AgentProfile } from './agent/AgentConnection'
 import {
   agentTrustedCaInfo,
   clearAgentTrustedCa as removeAgentTrustedCaFile,
+  fetchPeerCaPemFromOrigin,
   readAgentTrustedCa,
   saveAgentTrustedCa,
   shouldTrustAgentCertificate
@@ -792,6 +793,15 @@ function registerIpc(): void {
     }
     const raw = await readFile(result.filePaths[0], 'utf8')
     const info = saveAgentTrustedCa(app.getPath('userData'), raw)
+    agentCaPem = readAgentTrustedCa(app.getPath('userData'))
+    agent.bumpTlsTrust()
+    return info
+  })
+  nativeIpcMain.handle('agent:import-ca-from-origin', async (_event, input: string) => {
+    const origin = String(input ?? '').trim()
+    if (!origin) throw new Error('서버 주소를 먼저 입력하세요.')
+    const pem = await fetchPeerCaPemFromOrigin(origin)
+    const info = saveAgentTrustedCa(app.getPath('userData'), pem)
     agentCaPem = readAgentTrustedCa(app.getPath('userData'))
     agent.bumpTlsTrust()
     return info
