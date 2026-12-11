@@ -1770,7 +1770,8 @@ function bootApp(): void {
   const agentUserData = app.getPath('userData')
   agentCaPem = readAgentTrustedCa(agentUserData)
   getAgentSession().setCertificateVerifyProc((request, callback) => {
-    if (shouldTrustAgentCertificate(request.hostname, request.certificate, agentCaPem)) {
+    // 0 = accept for this partition; -3 = fall back to Chromium/OS verification.
+    if (agentCaPem && shouldTrustAgentCertificate(request.hostname, request.certificate, agentCaPem)) {
       callback(0)
       return
     }

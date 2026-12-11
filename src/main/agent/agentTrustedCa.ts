@@ -147,6 +147,8 @@ export async function fetchPeerCaPemFromOrigin(origin: string): Promise<string> 
     throw new Error('서버 주소가 올바르지 않습니다.')
   }
 
+  let endpointHint = false
+
   // 1) Dedicated CA endpoint (works even when the TLS chain omits the issuer).
   try {
     const { Agent, fetch: undiciFetch } = await import('undici')
@@ -170,6 +172,9 @@ export async function fetchPeerCaPemFromOrigin(origin: string): Promise<string> 
           }
           return parsed.pem
         }
+      } else if (response.status === 401 || response.status === 404) {
+        // Old Mac builds route this behind login or lack the handler entirely.
+        endpointHint = true
       }
     } finally {
       await insecure.close().catch(() => undefined)
@@ -196,7 +201,9 @@ export async function fetchPeerCaPemFromOrigin(origin: string): Promise<string> 
           const parsed = parseAgentCaPem(pem)
           if (!parsed.isCa) {
             throw new Error(
-              '서버 체인에서 CA를 찾지 못했습니다. Mac/서버를 최신으로 올린 뒤 「이 서버에서 CA 가져오기」를 다시 하세요.'
+              endpointHint
+                ? '이 Mac 서버는 CA 공개 API가 없고, TLS 체인에도 Local CA가 없습니다. Mac을 최신으로 올린 뒤 다시 시도하거나, Mac에서 내보낸 ca.crt를 「파일로 CA 넣기」로 등록하세요.'
+                : '서버 체인에서 CA를 찾지 못했습니다. Mac에서 내보낸 ca.crt를 「파일로 CA 넣기」로 등록하거나, Mac/서버를 최신으로 올린 뒤 「이 서버에서 CA 가져오기」를 다시 하세요.'
             )
           }
           sock.end()
@@ -221,6 +228,53 @@ export async function fetchPeerCaPemFromOrigin(origin: string): Promise<string> 
           ? error
           : new Error('서버에 연결할 수 없습니다.')
       )
+    })
+  })
+}
+
+/** Insecure once: peer leaf fingerprint + whether app CA issues it (diagnostics). */
+export async function probeAgentTlsPeer(
+  origin: string,
+  caPem: string | null | undefined
+): Promise<{ leafFingerprint256: string; issuedByAppCa: boolean; subject: string }> {
+  const url = new URL(origin.trim())
+  const host = url.hostname.replace(/^\[|\]$/g, '')
+  const port = Number(url.port || 443)
+  return await new Promise((resolve, reject) => {
+    const sock = tls.connect(
+      {
+        host,
+        port,
+        ...(isIpv4Host(host) ? {} : { servername: host }),
+        rejectUnauthorized: false,
+        timeout: 8_000
+      },
+      () => {
+        try {
+          const peer = sock.getPeerCertificate()
+          if (!peer?.raw) throw new Error('서버 인증서를 받지 못했습니다.')
+          const leaf = new X509Certificate(Buffer.from(peer.raw))
+          const issuedByAppCa = Boolean(
+            caPem?.trim() && certIssuedByCa(leaf.toString(), caPem.trim())
+          )
+          sock.end()
+          resolve({
+            leafFingerprint256: leaf.fingerprint256,
+            issuedByAppCa,
+            subject: leaf.subject || ''
+          })
+        } catch (error) {
+          sock.destroy()
+          reject(error instanceof Error ? error : new Error('서버 인증서를 읽지 못했습니다.'))
+        }
+      }
+    )
+    sock.on('timeout', () => {
+      sock.destroy()
+      reject(new Error('서버 응답이 없습니다.'))
+    })
+    sock.on('error', (error) => {
+      reject(error instanceof Error ? error : new Error('서버에 연결할 수 없습니다.'))
     })
   })
 }

@@ -49,12 +49,41 @@ function createLeafPinAgent(pem: string): Agent {
   })
 }
 
+function createCaTrustAgent(pem: string): Agent {
+  return new Agent({
+    connect: {
+      ca: [pem],
+      rejectUnauthorized: true
+    }
+  })
+}
+
+function isLikelyTlsFailure(error: unknown): boolean {
+  const parts: string[] = []
+  let current: unknown = error
+  for (let i = 0; i < 5 && current; i += 1) {
+    if (current instanceof Error) {
+      if (current.message) parts.push(current.message)
+      const code = (current as Error & { code?: string }).code
+      if (code) parts.push(code)
+      current = (current as Error & { cause?: unknown }).cause
+      continue
+    }
+    parts.push(String(current))
+    break
+  }
+  return /CERT|SSL|TLS|UNABLE_TO_VERIFY|SELF[_ ]?SIGNED|AUTHORITY_INVALID|DEPTH_ZERO|ERR_CERT|certificate|UNABLE_TO_GET_ISSUER|ERR_CERT_PIN/i.test(
+    parts.join(' | ')
+  )
+}
+
 /**
- * Agent HTTP: with an app-imported CA use Node/undici (custom trust).
- * Without it, use Chromium session.fetch so OS roots / proxies still apply.
+ * Agent HTTP with an app-imported CA/leaf:
+ * 1) Electron session.fetch — uses setCertificateVerifyProc and the OS network stack
+ *    (proxies / company PCs often behave better than raw Node sockets).
+ * 2) undici fallback — custom CA list or leaf fingerprint pin.
  *
- * If the stored PEM is an end-entity leaf (mistaken import), pin that exact
- * certificate fingerprint until the user re-imports the real CA.
+ * Without an app CA, session.fetch alone (OS roots / proxies).
  */
 export function createAgentFetch(options: {
   getSession: () => Session
@@ -67,30 +96,35 @@ export function createAgentFetch(options: {
     if (cachedKey === pem && cachedAgent) return cachedAgent
     cachedAgent?.close().catch(() => undefined)
     cachedKey = pem
-
-    if (isAgentTrustCa(pem)) {
-      cachedAgent = new Agent({
-        connect: {
-          ca: [pem],
-          rejectUnauthorized: true
-        }
-      })
-      return cachedAgent
-    }
-
-    cachedAgent = createLeafPinAgent(pem)
+    cachedAgent = isAgentTrustCa(pem) ? createCaTrustAgent(pem) : createLeafPinAgent(pem)
     return cachedAgent
   }
 
   return async (input, init) => {
     const caPem = options.getTrustedCaPem()?.trim() || null
     const url = input instanceof URL ? input.href : typeof input === 'string' ? input : String(input)
-    if (caPem) {
-      return undiciFetch(url, {
-        ...(init as object),
-        dispatcher: dispatcherFor(caPem)
-      }) as unknown as Response
+    const ses = options.getSession()
+
+    if (!caPem) {
+      return ses.fetch(url, init as RequestInit)
     }
-    return options.getSession().fetch(url, init as RequestInit)
+
+    // Prefer Chromium networking + setCertificateVerifyProc (see main.ts).
+    try {
+      return await ses.fetch(url, init as RequestInit)
+    } catch (sessionError) {
+      try {
+        return (await undiciFetch(url, {
+          ...(init as object),
+          dispatcher: dispatcherFor(caPem)
+        })) as unknown as Response
+      } catch (undiciError) {
+        // Prefer the undici error when both fail — it usually carries OpenSSL codes.
+        if (isLikelyTlsFailure(undiciError) || !isLikelyTlsFailure(sessionError)) {
+          throw undiciError
+        }
+        throw sessionError
+      }
+    }
   }
 }

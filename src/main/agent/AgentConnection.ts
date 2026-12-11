@@ -1,6 +1,6 @@
 import WebSocket from 'ws'
 import type { AgentStatus, AgentTrustedCaInfo, AuthUser, LoginResult } from '../../shared/ipc'
-import { isAgentTrustCa } from './agentTrustedCa'
+import { isAgentTrustCa, probeAgentTlsPeer } from './agentTrustedCa'
 
 export type AgentProfile = { origin: string; rememberedToken?: string }
 type Dependencies = {
@@ -125,9 +125,30 @@ export class AgentConnection {
 
   async test(input: string): Promise<{ origin: string }> {
     const origin = normalizeAgentOrigin(input)
-    const result = await this.requestAt<{ ok: boolean }>(origin, 'GET', '/api/health')
-    if (result.ok !== true) throw new Error('Neo Calendar 서버의 응답을 확인하지 못했습니다.')
-    return { origin }
+    try {
+      const result = await this.requestAt<{ ok: boolean }>(origin, 'GET', '/api/health')
+      if (result.ok !== true) throw new Error('Neo Calendar 서버의 응답을 확인하지 못했습니다.')
+      return { origin }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (!/HTTPS 인증서를 신뢰할 수 없습니다/.test(message)) throw error
+      const caPem = this.io.getTrustedCaPem()?.trim() || null
+      if (!caPem) throw error
+      try {
+        const peer = await probeAgentTlsPeer(origin, caPem)
+        if (!peer.issuedByAppCa) {
+          throw new Error(
+            `등록된 앱 CA로는 이 서버 인증서를 검증할 수 없습니다. 회사망에서 다른 인증서로 바꿔 보여주는 경우(SSL 검사)이거나, ca.crt가 이 Mac 서버 것과 다릅니다. 서버 지문: ${peer.leafFingerprint256}`
+          )
+        }
+        throw new Error(
+          `앱 CA는 이 서버 인증서를 발급했지만 HTTPS 검증이 실패했습니다. 방화벽/프록시를 확인하거나 앱을 최신으로 다시 설치해 주세요. 서버 지문: ${peer.leafFingerprint256}`
+        )
+      } catch (probeError) {
+        if (probeError instanceof Error && /서버 지문:/.test(probeError.message)) throw probeError
+        throw error
+      }
+    }
   }
 
   async switchTo(input: string | null): Promise<void> {
