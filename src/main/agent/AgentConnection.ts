@@ -223,7 +223,7 @@ export class AgentConnection {
     } catch {
       if (!signal.aborted) this.markDisconnected()
     } finally {
-      if (!signal.aborted) this.schedule(this.live ? 15_000 : 3_000)
+      if (!signal.aborted) this.schedule(this.live ? 60 * 60_000 : 3_000)
     }
   }
 
