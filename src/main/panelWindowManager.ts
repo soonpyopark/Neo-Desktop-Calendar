@@ -233,11 +233,17 @@ export class PanelWindowManager {
     if (!Number.isFinite(w) || !Number.isFinite(h) || w < 200 || h < 120) return false
     const bounds = winBounds(entry.win)
     if (!bounds) return false
+    const width = Math.round(w)
+    const height = Math.round(h)
+    // Skip no-op resizes — content fitters + ResizeObserver can otherwise dither 1px.
+    if (Math.abs(bounds.width - width) < 2 && Math.abs(bounds.height - height) < 2) {
+      return true
+    }
     entry.win.setBounds({
       x: bounds.x,
       y: bounds.y,
-      width: Math.round(w),
-      height: Math.round(h)
+      width,
+      height
     })
     return true
   }
@@ -453,13 +459,12 @@ export class PanelWindowManager {
     raiseFloatingPanelWindow(modal.win)
   }
 
-  /** Keep the guest login wall above the main calendar after main focus/show. */
+  /**
+   * Login is shown inline in the main calendar shell.
+   * Closing any leftover floating login panel avoids a double wall.
+   */
   raiseLoginWall(): void {
-    const entry = this.entriesBySlot.get('login')
-    if (!entry || !isWinAlive(entry.win)) return
-    this.presentPanelWindow('login', entry.win)
-    if (!entry.win.isVisible()) entry.win.show()
-    focusWindowForTextInput(entry.win)
+    this.closeSlot('login')
   }
 
   /**
@@ -618,15 +623,13 @@ export class PanelWindowManager {
       }
     }
     // Chrome toolbar: click the same button again to close the floating window.
-    // Settings / login wall are explicit-close-only — reopen while open focuses, never toggles shut.
-    // Login must also re-raise above the calendar (main focus can bury it).
+    // Login is inline in the main shell — never open a floating login panel.
     if (init.kind === 'login') {
-      const existing = this.entriesBySlot.get('login')
-      if (existing && isWinAlive(existing.win)) {
-        this.raiseLoginWall()
-        return
-      }
-    } else if (init.kind === 'settings') {
+      this.closeSlot('login')
+      return
+    }
+    // Settings is explicit-close-only — reopen while open focuses, never toggles shut.
+    if (init.kind === 'settings') {
       const existing = this.entriesBySlot.get('settings')
       if (existing && isWinAlive(existing.win)) {
         if (!existing.win.isFocused()) existing.win.focus()

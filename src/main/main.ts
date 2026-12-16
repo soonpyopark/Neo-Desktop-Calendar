@@ -509,12 +509,9 @@ function openFloatingDayQuickEdit(payload: OpenDayQuickEditPayload): void {
   const win = mainWindow
   if (!win || win.isDestroyed() || !panelWindowManager) return
   if (!(agent?.status.origin ? agent.authUser : auth?.getUser())) {
-    panelWindowManager.openEmbedded({
-      mainWindow: win,
-      init: { kind: 'login', dismissible: false },
-      anchorClient: null,
-      topLevel: true
-    })
+    // Login is the only surface in main while signed out — undock/focus for input.
+    desktopMode.suspendForInteraction()
+    focusWindowForTextInput(win)
     return
   }
   if (!win.webContents.isDestroyed()) {
@@ -742,16 +739,11 @@ function createWindow(options: { recovering?: boolean } = {}): void {
     tray?.hideToTray?.()
   })
 
-  // Guest login is a separate always-on-top panel; main focus/show can bury it.
-  const raiseGuestLoginWall = (): void => {
-    const loggedIn = agent?.status.origin
-      ? Boolean(agent.authUser)
-      : Boolean(auth?.getUser())
-    if (loggedIn) return
+  // Guest login is an inline dialog in this window — close any leftover floating login panel.
+  const closeLeftoverLoginPanel = (): void => {
     panelWindowManager?.raiseLoginWall()
   }
-  win.on('focus', raiseGuestLoginWall)
-  win.on('show', raiseGuestLoginWall)
+  win.on('show', closeLeftoverLoginPanel)
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void win.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -1901,10 +1893,8 @@ function bootApp(): void {
       await applyAgentOrigin(null)
     },
     onRaisedMainWindow: () => {
-      const loggedIn = agent?.status.origin
-        ? Boolean(agent.authUser)
-        : Boolean(auth?.getUser())
-      if (!loggedIn) panelWindowManager?.raiseLoginWall()
+      // Login is inline in main; drop any leftover floating login panel.
+      panelWindowManager?.raiseLoginWall()
     }
   })
 

@@ -8,16 +8,66 @@ import {
 import { InteractionUI } from './InteractionUI'
 import { useAppDialog } from './AppDialogProvider'
 import { confirmAndSwitchAgentToLocal, useAgentStatus } from './AgentModeSettings'
+import { APP_NAME } from '../../../shared/constants'
 
 export type LoginDialogProps = {
   open: boolean
-  surface?: 'inline' | 'floating'
+  /**
+   * `page` — full main-window login (no modal chrome).
+   * `inline` — centered overlay card.
+   * `floating` — dedicated panel window card.
+   */
+  surface?: 'page' | 'inline' | 'floating'
   busy?: boolean
   error?: string | null
   /** When false, backdrop/Escape/×/취소 cannot dismiss (login wall). */
   dismissible?: boolean
   onClose: () => void
   onSubmit: (loginId: string, password: string, remember: boolean) => void | Promise<void>
+}
+
+/** Meteorological seasons (Korea): 3–5 spring, 6–8 summer, 9–11 autumn, 12–2 winter. */
+export type LoginSeason = 'spring' | 'summer' | 'autumn' | 'winter'
+
+const LOGIN_SEASON_TAGLINE: Record<LoginSeason, string> = {
+  spring: '새싹처럼 가벼운 하루의 시작',
+  summer: '밝은 낮에도 차분한 바탕화면',
+  autumn: '단풍처럼 남는 일정 기록',
+  winter: '고요한 바탕화면에 머무는 달력'
+}
+
+export function loginSeasonFromDate(date: Date = new Date()): LoginSeason {
+  const month = date.getMonth() + 1
+  if (month >= 3 && month <= 5) return 'spring'
+  if (month >= 6 && month <= 8) return 'summer'
+  if (month >= 9 && month <= 11) return 'autumn'
+  return 'winter'
+}
+
+function buildLoginMiniMonth(date: Date): {
+  month: number
+  today: number
+  cells: Array<number | null>
+  accentDays: Set<number>
+} {
+  const year = date.getFullYear()
+  const monthIndex = date.getMonth()
+  const today = date.getDate()
+  const firstDow = new Date(year, monthIndex, 1).getDay()
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate()
+  const cells: Array<number | null> = []
+  for (let i = 0; i < firstDow; i += 1) cells.push(null)
+  for (let day = 1; day <= daysInMonth; day += 1) cells.push(day)
+  while (cells.length % 7 !== 0) cells.push(null)
+
+  const accentDays = new Set<number>()
+  const candidates = [today - 5, today + 4, 3, Math.min(daysInMonth, 22)]
+  for (const day of candidates) {
+    if (day >= 1 && day <= daysInMonth && day !== today) accentDays.add(day)
+    if (accentDays.size >= 2) break
+  }
+
+  return { month: monthIndex + 1, today, cells, accentDays }
 }
 
 function PasswordVisibilityIcon({ visible }: { visible: boolean }): ReactElement {
@@ -43,7 +93,7 @@ function PasswordVisibilityIcon({ visible }: { visible: boolean }): ReactElement
 }
 
 /**
- * MDC-style login dialog (centered modal, password reveal, remember-me row).
+ * Login form — page (main shell), inline modal card, or floating panel card.
  */
 export function LoginDialog({
   open,
@@ -54,6 +104,7 @@ export function LoginDialog({
   onClose,
   onSubmit
 }: LoginDialogProps): ReactElement | null {
+  const isPage = surface === 'page'
   const isFloating = surface === 'floating'
   const agentStatus = useAgentStatus()
   const agentOrigin = agentStatus?.origin
@@ -158,7 +209,7 @@ export function LoginDialog({
 
   const formBody = (
     <form className="mdc-login-form" onSubmit={handleSubmit}>
-      {dismissible ? (
+      {dismissible && !isPage ? (
         <button
           type="button"
           className="mdc-login-close"
@@ -176,15 +227,28 @@ export function LoginDialog({
         </button>
       ) : null}
 
-      <h2 id="login-dialog-title" className="mdc-login-title">
+      {isPage ? (
+        <p className="mdc-login-brand">
+          {APP_NAME.split(/(\b[A-Z])/).map((part, index) =>
+            index % 2 === 0 ? (
+              part
+            ) : (
+              <span key={index} className="mdc-login-brand-cap">
+                {part}
+              </span>
+            )
+          )}
+        </p>
+      ) : null}
+      <h1 id="login-dialog-title" className="mdc-login-title">
         로그인
-      </h2>
+      </h1>
       <p className="mdc-login-subtitle">
         {agentOrigin
           ? agentDisconnected
             ? `서버에 연결할 수 없습니다. ${agentOrigin}`
             : `${agentOrigin} 서버 계정으로 로그인합니다.`
-          : '회원 계정으로 로그인한 뒤 캘린더를 이용합니다.'}
+          : '일정을 보려면 계정으로 로그인해 주세요.'}
       </p>
       {showDefaultAdminHint ? (
         <p className="mdc-login-default-hint">
@@ -274,6 +338,60 @@ export function LoginDialog({
       </div>
     </form>
   )
+
+  if (isPage) {
+    const now = new Date()
+    const season = loginSeasonFromDate(now)
+    const miniMonth = buildLoginMiniMonth(now)
+
+    return (
+      <main
+        className="mdc-login-page interaction-ui"
+        data-season={season}
+        aria-labelledby="login-dialog-title"
+      >
+        <div className="mdc-login-page-atmosphere" aria-hidden>
+          <div className="mdc-login-page-orb mdc-login-page-orb--a" />
+          <div className="mdc-login-page-orb mdc-login-page-orb--b" />
+          <div className="mdc-login-page-grid" />
+        </div>
+        <div className="mdc-login-page-stage">
+          <aside className="mdc-login-page-visual" aria-hidden>
+            <div className="mdc-login-mini-cal">
+              <div className="mdc-login-mini-cal-head">
+                <span className="mdc-login-mini-cal-month">{miniMonth.month}</span>
+                <span className="mdc-login-mini-cal-label">월</span>
+              </div>
+              <div className="mdc-login-mini-cal-weekdays">
+                {['일', '월', '화', '수', '목', '금', '토'].map((d) => (
+                  <span key={d}>{d}</span>
+                ))}
+              </div>
+              <div className="mdc-login-mini-cal-days">
+                {miniMonth.cells.map((day, i) => (
+                  <span
+                    key={i}
+                    className={[
+                      'mdc-login-mini-cal-day',
+                      day === miniMonth.today ? 'is-today' : '',
+                      day != null && miniMonth.accentDays.has(day) ? 'is-accent' : '',
+                      day == null ? 'is-empty' : ''
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    {day ?? ''}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <p className="mdc-login-page-tagline">{LOGIN_SEASON_TAGLINE[season]}</p>
+          </aside>
+          <div className="mdc-login-page-inner">{formBody}</div>
+        </div>
+      </main>
+    )
+  }
 
   if (isFloating) {
     return (

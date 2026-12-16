@@ -730,20 +730,10 @@ export function CalendarGrid({
 
   const promptLogin = useCallback((): void => {
     setLoginError(null)
-    if (isBrowserNeoCalendarHost()) {
-      window.neoCalendar?.closePanelSlot?.('login')
-      setLoginOpen(true)
-      return
-    }
-    if (floatingPanels) {
-      // One surface only — never leave an inline dialog under a floating login.
-      setLoginOpen(false)
-      openEmbeddedPanel({ kind: 'login', dismissible: false })
-      return
-    }
+    // Always show login inside the main calendar shell (never a floating panel).
     window.neoCalendar?.closePanelSlot?.('login')
     setLoginOpen(true)
-  }, [floatingPanels, openEmbeddedPanel])
+  }, [])
   promptLoginRef.current = promptLogin
 
   const requireEdit = useCallback((): boolean => {
@@ -782,8 +772,7 @@ export function CalendarGrid({
     enabled: canEdit
   })
 
-  // Guest wall: keep login open until signed in (not one-shot / not dismissible).
-  // Always use exactly one surface — floating XOR inline — so mode switches do not stack.
+  // Guest wall: keep login open in the main shell until signed in (not dismissible).
   useEffect(() => {
     if (!authReady || loading) return
     if (user) {
@@ -792,19 +781,9 @@ export function CalendarGrid({
       return
     }
     setLoginError(null)
-    if (isBrowserNeoCalendarHost()) {
-      window.neoCalendar?.closePanelSlot?.('login')
-      setLoginOpen(true)
-      return
-    }
-    if (floatingPanels) {
-      setLoginOpen(false)
-      openEmbeddedPanel({ kind: 'login', dismissible: false })
-      return
-    }
     window.neoCalendar?.closePanelSlot?.('login')
     setLoginOpen(true)
-  }, [authReady, floatingPanels, loading, openEmbeddedPanel, user])
+  }, [authReady, loading, user])
 
   useEffect(() => {
     return subscribeAuthUserSync((next) => {
@@ -2793,6 +2772,30 @@ export function CalendarGrid({
     event.stopPropagation()
   }
 
+  // Guest: hide the calendar entirely — login screen only.
+  if (authReady && !loading && !canEdit) {
+    return (
+      <div
+        className={cn(
+          'neo-cal-shell neo-cal-shell--login-only interaction-ui flex h-full flex-col',
+          roundedCorners && 'is-rounded-corners'
+        )}
+      >
+        <LoginDialog
+          open
+          surface="page"
+          busy={loginBusy}
+          error={loginError}
+          dismissible={false}
+          onClose={() => {
+            /* Guest wall — cannot dismiss until signed in. */
+          }}
+          onSubmit={handleLogin}
+        />
+      </div>
+    )
+  }
+
   return (
     <div
       className={cn(
@@ -3757,18 +3760,6 @@ export function CalendarGrid({
           onSaveMembers={saveMembers}
           onSyncHolidays={syncHolidays}
           onRefresh={refresh}
-        />
-      ) : null}
-      {!floatingPanels ? (
-        <LoginDialog
-          open={loginOpen}
-          busy={loginBusy}
-          error={loginError}
-          dismissible={false}
-          onClose={() => {
-            /* Guest wall — cannot dismiss until signed in. */
-          }}
-          onSubmit={handleLogin}
         />
       ) : null}
 

@@ -80,8 +80,8 @@ export function SkinSettingsFields({
     <fieldset className="mt-8 border-0 p-0">
       <legend className="mb-3 text-[22px] font-normal text-gcal-heading">사용자 스킨</legend>
       <p className="mb-4 text-sm text-gcal-muted">
-        지금 화면의 {schemeLabel(effective)} 테마용 프리셋 {presets.length}개 중에서 고르거나, 아래에서 색을 직접 바꿀 수
-        있어요. 라이트와 다크는 따로 저장됩니다.
+        지금 화면의 {schemeLabel(effective)} 기본 스킨을 쓰거나, 아래에서 색을 직접 바꿀 수 있어요. 라이트와 다크는
+        따로 저장됩니다.
       </p>
       <div className="skin-preset-grid" role="listbox" aria-label={`${schemeLabel(effective)} 스킨 프리셋`}>
         {presets.map((preset) => {

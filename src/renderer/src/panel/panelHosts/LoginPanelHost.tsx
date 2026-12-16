@@ -15,6 +15,7 @@ export function LoginPanelHost({ init }: { init: Init }): ReactElement {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const measureRef = useRef<HTMLDivElement | null>(null)
+  const lastSizeRef = useRef({ width: 0, height: 0 })
 
   useLayoutEffect(() => {
     const root = measureRef.current
@@ -23,8 +24,15 @@ export function LoginPanelHost({ init }: { init: Init }): ReactElement {
     const fitToContent = (): void => {
       const api = window.neoCalendar
       if (!api?.resizePanelWindow) return
+      // Measure intrinsic content — not the window-filling shell (avoids resize feedback).
       const height = Math.ceil(root.offsetHeight + PANEL_CHROME_PAD)
       const width = Math.ceil(root.offsetWidth + PANEL_CHROME_PAD)
+      if (!Number.isFinite(width) || !Number.isFinite(height) || width < 200 || height < 120) {
+        return
+      }
+      const prev = lastSizeRef.current
+      if (Math.abs(prev.width - width) < 2 && Math.abs(prev.height - height) < 2) return
+      lastSizeRef.current = { width, height }
       void api.resizePanelWindow({ width, height })
     }
 
@@ -54,8 +62,9 @@ export function LoginPanelHost({ init }: { init: Init }): ReactElement {
   }
 
   return (
-    <div className="neo-panel-shell h-screen w-screen overflow-hidden p-2">
-      <div ref={measureRef} className="w-full shrink-0">
+    <div className="neo-panel-shell flex h-screen w-screen items-start justify-center overflow-hidden p-2">
+      {/* w-max: width follows the dialog, not the BrowserWindow (breaks resize loops). */}
+      <div ref={measureRef} className="w-max max-w-full shrink-0">
         <LoginDialog
           surface="floating"
           open
