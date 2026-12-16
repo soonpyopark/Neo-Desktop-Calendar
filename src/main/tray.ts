@@ -79,6 +79,11 @@ export function createAppTray(options: {
     }) => Promise<{ ok: boolean; message: string }>
     stop: () => { ok: boolean; message: string }
   } | null
+  /** Agent mode escape hatch — shown while a remote origin is set. */
+  getAgentOrigin?: () => string | null
+  switchAgentToLocal?: () => Promise<void>
+  /** After tray raises the main window — e.g. re-raise guest login. */
+  onRaisedMainWindow?: () => void
 }): AppTray | null {
   const image = resolveTrayImage()
   if (image.isEmpty()) {
@@ -87,7 +92,7 @@ export function createAppTray(options: {
   }
 
   const tray = new Tray(image) as AppTray
-  tray.setToolTip(APP_TITLE)
+  tray.setToolTip(app.isPackaged ? APP_TITLE : `${APP_TITLE} (dev)`)
   let closeTipShown = false
   try {
     if (existsSync(join(options.getDataRoot(), '.close-to-tray-tip-shown'))) {
@@ -150,6 +155,8 @@ export function createAppTray(options: {
       const current = options.getWindow()
       if (!current || current.isDestroyed()) return
       current.setAlwaysOnTop(false)
+      // Main briefly went topmost — let guest login reclaim the front if open.
+      options.onRaisedMainWindow?.()
     }, 400)
     rebuild()
   }
@@ -378,6 +385,47 @@ export function createAppTray(options: {
             } as Electron.MenuItemConstructorOptions
           ]),
       { type: 'separator' },
+      ...(options.getAgentOrigin?.()
+        ? [
+            {
+              label: '이 컴퓨터에서 사용 (서버 연결 해제)',
+              click: () => {
+                const win = options.getWindow()
+                const box = {
+                  type: 'question' as const,
+                  title: '사용 방식 전환',
+                  message: '이 컴퓨터에서 사용으로 바꿀까요?',
+                  detail:
+                    '다시 로컬 일정을 봅니다. 달력과 열려 있는 편집 창이 다시 열리며 저장되지 않은 내용은 사라집니다.',
+                  buttons: ['전환', '취소'],
+                  defaultId: 0,
+                  cancelId: 1,
+                  noLink: true
+                }
+                void withNativeDialog(async () => {
+                  const result =
+                    win && !win.isDestroyed()
+                      ? await dialog.showMessageBox(win, box)
+                      : await dialog.showMessageBox(box)
+                  if (result.response !== 0) return
+                  try {
+                    await options.switchAgentToLocal?.()
+                    balloon('이 컴퓨터에서 사용으로 전환했습니다.')
+                  } catch (error) {
+                    balloon(
+                      error instanceof Error
+                        ? error.message
+                        : '사용 방식을 바꾸지 못했습니다.'
+                    )
+                  } finally {
+                    rebuild()
+                  }
+                })
+              }
+            } as Electron.MenuItemConstructorOptions,
+            { type: 'separator' } as Electron.MenuItemConstructorOptions
+          ]
+        : []),
       {
         label: '업데이트 확인',
         click: () => checkForUpdates()

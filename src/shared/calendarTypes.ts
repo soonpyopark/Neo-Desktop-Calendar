@@ -169,6 +169,11 @@ export type SurfaceViewOptions = {
   /** Wrap event titles in the month/week grid instead of truncating them. */
   wrapEventTitles: boolean
   /**
+   * Month/week grid: shrink Sat/Sun columns so Mon–Fri get more width.
+   * Default false.
+   */
+  narrowWeekendColumns: boolean
+  /**
    * Month/week event-bar density (0.75–1.25). Lower = smaller bars/text and more
    * events before "N개 더보기". Default 1.
    */

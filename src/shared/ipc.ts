@@ -440,6 +440,8 @@ export type NeoCalendarApi = {
   /** Main window: receive opacity preview from floating settings panel. */
   onMainOpacityPreview: (listener: (patch: OpacityPreviewPatch) => void) => () => void
   getAuth: () => Promise<AuthUser | null>
+  /** Last successful login id for prefill (survives logout). */
+  getLastLoginId?: () => Promise<string | null>
   /** Show first-run admin/admin1234 hint on the login dialog. */
   showDefaultAdminHint: () => Promise<boolean>
   /** Logged-in user changes their own password. */

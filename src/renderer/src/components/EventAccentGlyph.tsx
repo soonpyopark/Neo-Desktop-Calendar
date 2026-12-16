@@ -12,7 +12,8 @@ export type EventAccentGlyphProps = {
 }
 
 /**
- * Leading indicator: bar (month event) or dot (day list). Custom markerShape glyphs supported.
+ * Leading indicator: bar (month event) or list preview matching the shape picker.
+ * Custom markerShape glyphs use the same characters as EventMarkerShapePicker.
  */
 export function EventAccentGlyph({
   shapeId,
@@ -25,20 +26,26 @@ export function EventAccentGlyph({
   const labelProps = title
     ? ({ title, role: 'img', 'aria-label': title } as const)
     : ({ 'aria-hidden': 'true' } as const)
+  const roundBar = shapeId === 'bar-round'
 
   if (!glyph) {
+    // Match picker: vertical bar (not a plain circle) for bar / bar-round / default.
     if (variant === 'dot') {
       return (
-        <span className={cn('event-dot', className)} style={{ background: color }} {...labelProps} />
+        <span
+          className={cn(
+            'event-accent-bar-preview',
+            roundBar && 'event-accent-bar-preview--round',
+            className
+          )}
+          style={{ background: color } as CSSProperties}
+          {...labelProps}
+        />
       )
     }
     return (
       <span
-        className={cn(
-          'event-bar-accent',
-          shapeId === 'bar-round' && 'event-bar-accent--round',
-          className
-        )}
+        className={cn('event-bar-accent', roundBar && 'event-bar-accent--round', className)}
         {...labelProps}
       />
     )

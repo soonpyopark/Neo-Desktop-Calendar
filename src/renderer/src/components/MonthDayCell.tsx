@@ -43,8 +43,7 @@ export type MonthDayCellProps = {
   tags: TagRecord[]
   selected: boolean
   isKrHoliday: boolean
-  dayColor?: string | null
-  /** 형광펜 stroke behind the date number. */
+  /** Star + underline color before/under the date number. */
   dayHighlight?: string | null
   eventCapacity: { maxAll: number; maxWithMore: number }
   wrapEventTitles: boolean
@@ -74,7 +73,6 @@ export function MonthDayCell({
   tags,
   selected,
   isKrHoliday,
-  dayColor = null,
   dayHighlight = null,
   eventCapacity,
   wrapEventTitles,
@@ -142,14 +140,10 @@ export function MonthDayCell({
   const renderedSegments = eventsHidden
     ? []
     : uiSegments.slice(0, wrapTitles ? candidateCount : visibleCount)
-  // Hide day tint with events — but never tween through a fully clear cell (desktop flash).
-  const displayDayColor = eventsHidden ? null : (dayColor ?? null)
+  // Hide day markers with events — keep the cell surface stable (desktop flash).
   const displayDayHighlight = eventsHidden ? null : (dayHighlight ?? null)
 
   const weekdayClass = cell.weekday === 0 ? 'sunday' : cell.weekday === 6 ? 'saturday' : ''
-  const cellStyle = displayDayColor
-    ? ({ '--day-cell-bg': displayDayColor } as CSSProperties)
-    : undefined
   const { solar, lunar, lunarDay, solarTerm } = getDayParts(
     cell.date.getFullYear(),
     cell.date.getMonth() + 1,
@@ -235,22 +229,42 @@ export function MonthDayCell({
                 </>
               ) : null}
               <span className="event-title-name">{label.title}</span>
+              {hasLinkOrAttach ? (
+                <span className="event-bar-trailing">
+                  <EventLinkIcon event={event} />
+                  <EventAttachIcon event={event} />
+                </span>
+              ) : null}
             </span>
           </span>
         ) : (
           <>
             {time}
             {dayIndex}
-            {tagIcons}
-            {label ? <span className="event-title">{label.title}</span> : null}
+            {label ? (
+              <span className="event-title">
+                {tagIcons}
+                <span className="event-title-name">{label.title}</span>
+                {hasLinkOrAttach ? (
+                  <span className="event-bar-trailing">
+                    <EventLinkIcon event={event} />
+                    <EventAttachIcon event={event} />
+                  </span>
+                ) : null}
+              </span>
+            ) : (
+              <>
+                {tagIcons}
+                {hasLinkOrAttach ? (
+                  <span className="event-bar-trailing">
+                    <EventLinkIcon event={event} />
+                    <EventAttachIcon event={event} />
+                  </span>
+                ) : null}
+              </>
+            )}
           </>
         )}
-        {hasLinkOrAttach ? (
-          <span className="event-bar-trailing">
-            <EventLinkIcon event={event} />
-            <EventAttachIcon event={event} />
-          </span>
-        ) : null}
       </div>
     )
   })
@@ -265,10 +279,8 @@ export function MonthDayCell({
         dimOutsideMonth && !cell.inMonth && 'other-month',
         cell.isToday && 'today',
         selected && 'selected',
-        displayDayColor && 'has-day-color',
         tall && 'day-cell--tall'
       )}
-      style={cellStyle}
       data-date-key={dayKey}
       aria-current={cell.isToday && (cell.inMonth || !dimOutsideMonth) ? 'date' : undefined}
       onClick={(event) => {

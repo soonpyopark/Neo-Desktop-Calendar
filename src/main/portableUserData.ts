@@ -3,8 +3,14 @@ import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { APP_NAME } from '../shared/constants'
 
-/** Chromium / Electron profile next to the state root (or project root in dev). */
+/** Chromium / Electron profile next to the state root (packaged). */
 export const ELECTRON_PROFILE_DIR = join('.neo-desktop-calendar', 'electron-profile')
+
+/**
+ * Unpackaged (`npm run dev`) profile — must differ from the MSI/portable
+ * profile so Windows single-instance lock and Chromium cache stay separate.
+ */
+export const ELECTRON_DEV_PROFILE_DIR = join('.neo-desktop-calendar', 'electron-profile-dev')
 
 /** Optional marker beside a .app — treat that folder as a portable install. */
 export const PORTABLE_MARKER = '.neo-desktop-calendar-portable'
@@ -137,14 +143,22 @@ export function migrateMacBundleStateToRoot(stateRoot: string): { migrated: stri
  * installs do not write %APPDATA%\\neo-desktop-calendar, and so macOS
  * packaged apps persist outside the .app bundle.
  * Must run before `requestSingleInstanceLock()`.
+ *
+ * Dev uses a separate profile directory so an installed copy and
+ * `npm run dev` can run side by side (Windows locks on userData + exe name).
  */
 export function applyPortableUserData(): string {
   const stateRoot = resolveStateRoot()
   if (app.isPackaged && process.platform === 'darwin') {
     migrateMacBundleStateToRoot(stateRoot)
   }
-  const userData = join(stateRoot, ELECTRON_PROFILE_DIR)
+  const profileDir = app.isPackaged ? ELECTRON_PROFILE_DIR : ELECTRON_DEV_PROFILE_DIR
+  const userData = join(stateRoot, profileDir)
   app.setPath('userData', userData)
+  if (!app.isPackaged) {
+    // Keep taskbar / jump-list identity distinct from the installed MSI.
+    app.setAppUserModelId('com.neodesktopcalendar.app.dev')
+  }
   return userData
 }
 

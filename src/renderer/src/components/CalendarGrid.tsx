@@ -72,7 +72,11 @@ import {
 import { RecurrenceScopeDialog } from './RecurrenceScopeDialog'
 import { SearchPanel } from './SearchPanel'
 import { SettingsPanel } from './SettingsPanel'
-import { agentStatusLabel, useAgentStatus } from './AgentModeSettings'
+import {
+  agentStatusLabel,
+  confirmAndSwitchAgentToLocal,
+  useAgentStatus
+} from './AgentModeSettings'
 import { ExportOptionsPanel } from './ExportOptionsPanel'
 import { FooterHelpPanel } from './FooterHelpPanel'
 import { HeaderTitleEditorPanel } from './HeaderTitleEditorPanel'
@@ -497,7 +501,7 @@ export function CalendarGrid({
   onModeChange,
   onSettingsSaved
 }: CalendarGridProps): ReactElement {
-  const { alert } = useAppDialog()
+  const { alert, confirm } = useAppDialog()
   const now = new Date()
   const isBrowserHost = isBrowserNeoCalendarHost()
   const canEdit = Boolean(user) || (isBrowserHost && hasBrowserAuthToken())
@@ -647,7 +651,6 @@ export function CalendarGrid({
   }, [footerHintPaused, footerHintIndex])
 
   // MDC login wall: first launch / cold start without session → login dialog.
-  const autoLoginPromptedRef = useRef(false)
 
   const chromeRef = useRef<HTMLDivElement | null>(null)
   const periodHeaderRef = useRef<HTMLDivElement | null>(null)
@@ -691,6 +694,7 @@ export function CalendarGrid({
         break
       case 'login':
         setLoginError(null)
+        window.neoCalendar?.closePanelSlot?.('login')
         setLoginOpen(true)
         break
       case 'dayListPreview':
@@ -727,13 +731,17 @@ export function CalendarGrid({
   const promptLogin = useCallback((): void => {
     setLoginError(null)
     if (isBrowserNeoCalendarHost()) {
+      window.neoCalendar?.closePanelSlot?.('login')
       setLoginOpen(true)
       return
     }
     if (floatingPanels) {
-      openEmbeddedPanel({ kind: 'login', dismissible: true })
+      // One surface only — never leave an inline dialog under a floating login.
+      setLoginOpen(false)
+      openEmbeddedPanel({ kind: 'login', dismissible: false })
       return
     }
+    window.neoCalendar?.closePanelSlot?.('login')
     setLoginOpen(true)
   }, [floatingPanels, openEmbeddedPanel])
   promptLoginRef.current = promptLogin
@@ -774,23 +782,27 @@ export function CalendarGrid({
     enabled: canEdit
   })
 
+  // Guest wall: keep login open until signed in (not one-shot / not dismissible).
+  // Always use exactly one surface — floating XOR inline — so mode switches do not stack.
   useEffect(() => {
-    if (autoLoginPromptedRef.current || loading || !authReady || user) return
-    autoLoginPromptedRef.current = true
+    if (!authReady || loading) return
+    if (user) {
+      setLoginOpen(false)
+      window.neoCalendar?.closePanelSlot?.('login')
+      return
+    }
     setLoginError(null)
-
     if (isBrowserNeoCalendarHost()) {
+      window.neoCalendar?.closePanelSlot?.('login')
       setLoginOpen(true)
       return
     }
-
     if (floatingPanels) {
+      setLoginOpen(false)
       openEmbeddedPanel({ kind: 'login', dismissible: false })
       return
     }
-
-    // Unlocked desktop cold-start: keep desktop mode so idle embed still arms.
-    // Do not enterWindow() — that permanently persists window mode.
+    window.neoCalendar?.closePanelSlot?.('login')
     setLoginOpen(true)
   }, [authReady, floatingPanels, loading, openEmbeddedPanel, user])
 
@@ -815,7 +827,7 @@ export function CalendarGrid({
   const eventLetterWidth = normalizeEventLetterWidth(store.settings.viewOptions.eventLetterWidth)
   const showWeekNumbers = store.settings.viewOptions.showWeekNumbers !== false
   const roundedCorners = Boolean(store.settings.viewOptions.roundedCorners)
-  const dayColors = store.settings.dayColors ?? {}
+  const narrowWeekendColumns = Boolean(store.settings.viewOptions.narrowWeekendColumns)
   const dayHighlights = store.settings.dayHighlights ?? {}
   const weekStartsOn: 0 | 1 =
     settings?.weekStartsOn ?? (store.settings.viewOptions.weekStartsOnSunday === false ? 1 : 0)
@@ -1536,8 +1548,11 @@ export function CalendarGrid({
     setPendingShift(null)
     setSearchOpen(false)
     setSettingsOpen(false)
-    setLoginOpen(false)
-    setLoginError(null)
+    // Keep the guest login wall; only clear login UI after a successful session.
+    if (userRef.current) {
+      setLoginOpen(false)
+      setLoginError(null)
+    }
     setHeaderTitleEditorOpen(false)
     setExportOptionsOpen(false)
     setDayListPreviewOpen(false)
@@ -1552,7 +1567,9 @@ export function CalendarGrid({
     window.neoCalendar?.closePanelSlot?.('headerTitleEditor')
     window.neoCalendar?.closePanelSlot?.('exportOptions')
     window.neoCalendar?.closePanelSlot?.('recurrenceScope')
-    window.neoCalendar?.closePanelSlot?.('login')
+    if (userRef.current) {
+      window.neoCalendar?.closePanelSlot?.('login')
+    }
     window.neoCalendar?.closePanelSlot?.('footerHelp')
   }, [])
 
@@ -1841,26 +1858,12 @@ export function CalendarGrid({
       // Re-embed / enter desktop under icons — clear overlays so they aren't stranded
       // on a click-through WorkerW surface. Do NOT clear on temporary unlock (suspend).
       if (status.mode === 'desktop' && status.embedded) {
-        const needsLogin = !userRef.current
         closeOverlays()
-        // Guest cold-start login was cleared above; reopen on floating surface (embedded).
-        if (needsLogin) {
-          autoLoginPromptedRef.current = false
-          queueMicrotask(() => {
-            if (userRef.current || autoLoginPromptedRef.current) return
-            autoLoginPromptedRef.current = true
-            setLoginError(null)
-            if (isBrowserNeoCalendarHost()) {
-              setLoginOpen(true)
-              return
-            }
-            openEmbeddedPanel({ kind: 'login', dismissible: false })
-          })
-        }
+        // Guest wall effect reopens login; do not closePanelSlot('login') while logged out.
         requestAnimationFrame(() => publishHitZonesRef.current?.())
       }
     })
-  }, [onModeChange, closeOverlays, openEmbeddedPanel])
+  }, [onModeChange, closeOverlays])
 
   const openQuickEditFromDateRef = useRef(openQuickEditFromDate)
   openQuickEditFromDateRef.current = openQuickEditFromDate
@@ -2632,7 +2635,6 @@ export function CalendarGrid({
         tags={store.tags}
         selected={selectedKey === cell.dateKey}
         isKrHoliday={holidayKeys.has(cell.dateKey)}
-        dayColor={dayColors[cell.dateKey] ?? null}
         dayHighlight={dayHighlights[cell.dateKey] ?? null}
         eventCapacity={eventCapacity}
         wrapEventTitles={store.settings.viewOptions.wrapEventTitles !== false}
@@ -3433,8 +3435,29 @@ export function CalendarGrid({
 
       {agentStatus?.origin && (!agentStatus.connected || !user) ? (
         <div className="desktop-recovery-banner interaction-ui" role="status">
-          <strong>{agentStatusLabel(agentStatus)}</strong>
-          <span>{agentStatus.connected ? '서버 계정으로 로그인해 주세요.' : '연결이 복구될 때까지 저장할 수 없습니다.'} {agentStatus.origin}</span>
+          <div>
+            <strong>{agentStatusLabel(agentStatus)}</strong>
+            <span>
+              {agentStatus.connected
+                ? '서버 계정으로 로그인해 주세요.'
+                : '연결이 복구될 때까지 저장할 수 없습니다.'}{' '}
+              {agentStatus.origin}
+            </span>
+          </div>
+          <div className="desktop-recovery-actions">
+            <button
+              type="button"
+              onClick={() => {
+                void confirmAndSwitchAgentToLocal(confirm).catch(async (error) => {
+                  await alert(
+                    error instanceof Error ? error.message : '사용 방식을 바꾸지 못했습니다.'
+                  )
+                })
+              }}
+            >
+              이 컴퓨터에서 사용
+            </button>
+          </div>
         </div>
       ) : null}
 
@@ -3445,6 +3468,8 @@ export function CalendarGrid({
           className={cn(
             'month-view week-view flex-1',
             !showWeekNumbers && 'hide-week-numbers',
+            narrowWeekendColumns && 'narrow-weekend-columns',
+            weekStartsOn === 1 && 'week-starts-monday',
             eventsHidden && 'is-events-hidden',
             completedHidden && 'is-completed-hidden'
           )}
@@ -3479,6 +3504,8 @@ export function CalendarGrid({
           className={cn(
             'month-view flex-1',
             !showWeekNumbers && 'hide-week-numbers',
+            narrowWeekendColumns && 'narrow-weekend-columns',
+            weekStartsOn === 1 && 'week-starts-monday',
             eventsHidden && 'is-events-hidden',
             completedHidden && 'is-completed-hidden'
           )}
@@ -3737,8 +3764,10 @@ export function CalendarGrid({
           open={loginOpen}
           busy={loginBusy}
           error={loginError}
-          dismissible={!isBrowserNeoCalendarHost() || Boolean(user)}
-          onClose={() => setLoginOpen(false)}
+          dismissible={false}
+          onClose={() => {
+            /* Guest wall — cannot dismiss until signed in. */
+          }}
           onSubmit={handleLogin}
         />
       ) : null}
@@ -3752,7 +3781,6 @@ export function CalendarGrid({
           events={eventsHidden ? [] : visibleEvents}
           calendars={store.calendars}
           tags={store.tags}
-          dayColor={dayColors[quickEdit.dateKey] ?? null}
           dayHighlight={dayHighlights[quickEdit.dateKey] ?? null}
           anchorRect={quickEdit.anchorRect}
           canEdit={canEdit}
@@ -3785,12 +3813,6 @@ export function CalendarGrid({
           }}
           onDeleteEvent={(event) => {
             void handleQuickEditDeleteEvent(event)
-          }}
-          onDayColorChange={(color) => {
-            const next = { ...dayColors }
-            if (!color) delete next[quickEdit.dateKey]
-            else next[quickEdit.dateKey] = color
-            void patchStoreSettings({ dayColors: next })
           }}
           onDayHighlightChange={(color) => {
             const next = { ...dayHighlights }

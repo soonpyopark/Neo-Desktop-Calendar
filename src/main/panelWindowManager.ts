@@ -61,7 +61,7 @@ type PanelSlot = PanelKind
  * surface: it stays put while links, attachments and editors are opened from it.
  * Settings stays open until the in-panel close button — no outside-click / soft closeAll.
  */
-const EXPLICIT_CLOSE_ONLY_SLOTS = new Set<PanelSlot>(['dayListPreview', 'settings'])
+const EXPLICIT_CLOSE_ONLY_SLOTS = new Set<PanelSlot>(['dayListPreview', 'settings', 'login'])
 
 /**
  * Stay above the under-icons calendar as normal top-level windows (not WS_EX_TOPMOST),
@@ -453,6 +453,15 @@ export class PanelWindowManager {
     raiseFloatingPanelWindow(modal.win)
   }
 
+  /** Keep the guest login wall above the main calendar after main focus/show. */
+  raiseLoginWall(): void {
+    const entry = this.entriesBySlot.get('login')
+    if (!entry || !isWinAlive(entry.win)) return
+    this.presentPanelWindow('login', entry.win)
+    if (!entry.win.isVisible()) entry.win.show()
+    focusWindowForTextInput(entry.win)
+  }
+
   /**
    * True while a click belongs to the app a panel just handed a link to.
    * Clicking anything of ours clears the wait so normal dismissal resumes.
@@ -609,8 +618,15 @@ export class PanelWindowManager {
       }
     }
     // Chrome toolbar: click the same button again to close the floating window.
-    // Settings is explicit-close-only — reopen while open focuses, never toggles shut.
-    if (init.kind === 'settings') {
+    // Settings / login wall are explicit-close-only — reopen while open focuses, never toggles shut.
+    // Login must also re-raise above the calendar (main focus can bury it).
+    if (init.kind === 'login') {
+      const existing = this.entriesBySlot.get('login')
+      if (existing && isWinAlive(existing.win)) {
+        this.raiseLoginWall()
+        return
+      }
+    } else if (init.kind === 'settings') {
       const existing = this.entriesBySlot.get('settings')
       if (existing && isWinAlive(existing.win)) {
         if (!existing.win.isFocused()) existing.win.focus()

@@ -156,6 +156,8 @@ export class CalendarStore {
   private cache: CalendarStoreSnapshot | null = null
   private authToken: string | null = null
   private authLoginId: string | null = null
+  /** Last successful login id for dialog prefill (survives logout / no-remember). */
+  private lastLoginId: string | null = null
   private browserRemembered = new Map<string, string>()
 
   constructor(dataRoot = resolveDataRoot()) {
@@ -1440,12 +1442,31 @@ export class CalendarStore {
     return { token: this.authToken, loginId: this.authLoginId }
   }
 
+  getLastLoginId(): string | null {
+    return this.lastLoginId
+  }
+
+  setLastLoginId(loginId: string | null | undefined): void {
+    const id = String(loginId ?? '').trim()
+    this.lastLoginId = id || null
+    this.persistAuthSessionFile()
+  }
+
   setAuthSession(session: { token: string; loginId: string } | null): void {
     this.authToken = session?.token ?? null
     this.authLoginId = session?.loginId ?? null
+    if (session?.loginId) {
+      const id = String(session.loginId).trim()
+      if (id) this.lastLoginId = id
+    }
+    this.persistAuthSessionFile()
+  }
+
+  private persistAuthSessionFile(): void {
     writeJsonAtomic(this.sessionPath, {
       token: this.authToken,
       loginId: this.authLoginId,
+      lastLoginId: this.lastLoginId,
       updatedAt: new Date().toISOString()
     })
   }
@@ -1499,9 +1520,14 @@ export class CalendarStore {
       const raw = JSON.parse(readFileSync(this.sessionPath, 'utf8')) as {
         token?: string
         loginId?: string
+        lastLoginId?: string
       }
       this.authToken = typeof raw.token === 'string' ? raw.token : null
       this.authLoginId = typeof raw.loginId === 'string' ? raw.loginId : null
+      this.lastLoginId =
+        typeof raw.lastLoginId === 'string' && raw.lastLoginId.trim()
+          ? raw.lastLoginId.trim()
+          : this.authLoginId
     } catch {
       /* ignore */
     }

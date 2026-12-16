@@ -150,6 +150,7 @@ export class AuthService {
     const user = member.user
     this.sessionUser = user
     this.sessionToken = randomBytes(24).toString('hex')
+    this.store.setLastLoginId(user.loginId)
 
     if (remember) {
       this.store.setAuthSession({ token: this.sessionToken, loginId: user.loginId })
@@ -172,6 +173,7 @@ export class AuthService {
 
     const token = randomBytes(24).toString('hex')
     this.browserSessions.set(token, member.user)
+    this.store.setLastLoginId(member.user.loginId)
     if (remember) {
       // Persist in browser-sessions.json — never touch Electron shell admin-sessions.
       this.store.putBrowserSession({ token, loginId: member.user.loginId })

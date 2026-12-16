@@ -7,14 +7,13 @@ import {
   type MouseEvent,
   type ReactElement
 } from 'react'
-import { DAY_BRIGHT_COLOR_ROW } from '../../../shared/dayColorPalette'
 
 export type DayNumberProps = {
   solar: number
   lunarLabel: string | null
   lunarDay: number | null
   solarTerm: string | null
-  /** 형광펜 color painted behind the 양력 number. */
+  /** Highlight color for the star marker at the right end of the date row. */
   highlight?: string | null
   onClick?: (event: MouseEvent<HTMLDivElement>) => void
   onDoubleClick?: (event: MouseEvent<HTMLDivElement>) => void
@@ -45,8 +44,12 @@ export function DayNumber({
     if (!(solarEl instanceof HTMLElement)) return
 
     const gap =
-      Number.parseFloat(getComputedStyle(root).columnGap || getComputedStyle(root).gap) || 0
-    setUseShortLabel(solarEl.offsetWidth + gap + measureEl.offsetWidth > root.clientWidth)
+      Number.parseFloat(getComputedStyle(root).getPropertyValue('--day-number-gap')) || 0
+    const starEl = root.querySelector('.day-highlight-star')
+    const starWidth = starEl instanceof HTMLElement ? starEl.offsetWidth : 0
+    setUseShortLabel(
+      solarEl.offsetWidth + gap + measureEl.offsetWidth + starWidth > root.clientWidth
+    )
   }, [lunarLabel, termSuffix])
 
   useLayoutEffect(() => {
@@ -68,13 +71,11 @@ export function DayNumber({
       observer.disconnect()
       if (raf) window.cancelAnimationFrame(raf)
     }
-  }, [measure, solar, lunarLabel, termSuffix])
-
-  const brightHighlight = DAY_BRIGHT_COLOR_ROW.some((color) => color === highlight?.toLowerCase())
+  }, [measure, solar, lunarLabel, termSuffix, highlight])
 
   return (
     <div
-      className={`day-number${highlight ? ' has-highlight' : ''}${brightHighlight ? ' has-bright-highlight' : ''}`}
+      className={`day-number${highlight ? ' has-highlight' : ''}`}
       ref={rootRef}
       style={highlight ? ({ '--day-highlight': highlight } as CSSProperties) : undefined}
       onClick={onClick}
@@ -91,6 +92,19 @@ export function DayNumber({
           </span>
           {solarTerm ? <span className="solar-term">{solarTerm}</span> : null}
         </>
+      ) : null}
+      {highlight ? (
+        <svg
+          className="day-highlight-star"
+          viewBox="0 0 24 24"
+          aria-hidden
+          focusable="false"
+        >
+          <path
+            d="M12 2.6l2.7 5.48 6.05.88-4.38 4.27 1.03 6.02L12 16.4l-5.4 2.85 1.03-6.02-4.38-4.27 6.05-.88L12 2.6z"
+            fill="currentColor"
+          />
+        </svg>
       ) : null}
     </div>
   )

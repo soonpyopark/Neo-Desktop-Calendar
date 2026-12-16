@@ -27,6 +27,26 @@ export function agentStatusLabel(status: AgentStatus): string {
   return status.live ? '서버 연결됨 · 실시간' : '서버 응답 확인됨'
 }
 
+const SWITCH_TO_LOCAL_MESSAGE =
+  '이 컴퓨터에서 사용으로 바꾸면 다시 로컬 일정을 봅니다. 달력과 열려 있는 편집 창이 다시 열리며 저장되지 않은 내용은 사라집니다.'
+
+/** Confirm then clear agent origin (reload). Returns true if switched. */
+export async function confirmAndSwitchAgentToLocal(
+  confirm: (
+    message: string,
+    options?: { confirmLabel?: string }
+  ) => Promise<boolean>
+): Promise<boolean> {
+  const api = window.neoCalendar
+  if (!api?.setAgentOrigin) return false
+  const origin = (await api.getAgentStatus?.())?.origin
+  if (!origin) return false
+  const ok = await confirm(SWITCH_TO_LOCAL_MESSAGE, { confirmLabel: '전환' })
+  if (!ok) return false
+  await api.setAgentOrigin(null)
+  return true
+}
+
 export function AgentModeSettings({ compact = false }: { compact?: boolean }): ReactElement | null {
   const status = useAgentStatus()
   const { confirm } = useAppDialog()
@@ -53,7 +73,7 @@ export function AgentModeSettings({ compact = false }: { compact?: boolean }): R
     const ok = await confirm(
       next
         ? '서버에 연결하면 이 컴퓨터의 일정은 그대로 두고, Mac 서버 일정만 보여 줍니다. 달력과 열려 있는 편집 창이 다시 열리며 저장되지 않은 내용은 사라집니다.'
-        : '이 컴퓨터에서 사용으로 바꾸면 다시 로컬 일정을 봅니다. 달력과 열려 있는 편집 창이 다시 열리며 저장되지 않은 내용은 사라집니다.',
+        : SWITCH_TO_LOCAL_MESSAGE,
       { confirmLabel: '전환' }
     )
     if (!ok) return

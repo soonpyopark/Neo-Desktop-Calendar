@@ -11,7 +11,6 @@ import {
 import { createPortal } from 'react-dom'
 import { useAppDialog } from './AppDialogProvider'
 import { InteractionUI } from './InteractionUI'
-import { DayColorPalette } from './DayColorPalette'
 import { DayHighlightPalette } from './DayHighlightPalette'
 import { EventCopyDateFlyout } from './EventCopyDateFlyout'
 import { EmojiPickerButton } from './EmojiPickerButton'
@@ -106,8 +105,7 @@ export type DayQuickEditPopoverProps = {
   events: CalendarEvent[]
   calendars: CalendarRecord[]
   tags: TagRecord[]
-  dayColor?: string | null
-  /** 형광펜 color painted behind the date number. */
+  /** Star + underline color for the date number. */
   dayHighlight?: string | null
   anchorRect: AnchorRect | null
   canEdit?: boolean
@@ -127,7 +125,6 @@ export type DayQuickEditPopoverProps = {
   onCreate: (title: string, calendarId: string, tagIds?: string[], links?: EventLink[]) => void
   onToggleCompleted: (event: CalendarEvent, completed: boolean) => void
   onRemove?: (id: string) => void
-  onDayColorChange: (color: string | null) => void
   onDayHighlightChange?: (color: string | null) => void
   onEventCalendarChange?: (event: CalendarEvent, calendarId: string) => void
   onEventTagChange?: (event: CalendarEvent, tagIds: string[]) => void
@@ -278,7 +275,6 @@ export function DayQuickEditPopover({
   events,
   calendars,
   tags,
-  dayColor = null,
   dayHighlight = null,
   anchorRect,
   canEdit = true,
@@ -291,7 +287,6 @@ export function DayQuickEditPopover({
   onClose,
   onCreate,
   onToggleCompleted,
-  onDayColorChange,
   onDayHighlightChange,
   onEventCalendarChange,
   onEventTagChange,
@@ -318,9 +313,6 @@ export function DayQuickEditPopover({
   const [copyBusy, setCopyBusy] = useState(false)
   const [copyBusyMode, setCopyBusyMode] = useState<'copy' | 'move' | null>(null)
   const copyTriggerRef = useRef<HTMLButtonElement>(null)
-  const [paletteOpen, setPaletteOpen] = useState(false)
-  const [paletteStyle, setPaletteStyle] = useState<CSSProperties | undefined>()
-  const [optimisticDayColor, setOptimisticDayColor] = useState<string | null>(dayColor)
   const [highlightOpen, setHighlightOpen] = useState(false)
   const [highlightStyle, setHighlightStyle] = useState<CSSProperties | undefined>()
   const [optimisticDayHighlight, setOptimisticDayHighlight] = useState<string | null>(dayHighlight)
@@ -330,8 +322,6 @@ export function DayQuickEditPopover({
   const [dragSeriesId, setDragSeriesId] = useState<string | null>(null)
   const [dropSeriesId, setDropSeriesId] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const colorTriggerRef = useRef<HTMLButtonElement>(null)
-  const paletteFlyoutRef = useRef<HTMLDivElement>(null)
   const highlightTriggerRef = useRef<HTMLButtonElement>(null)
   const highlightFlyoutRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
@@ -360,9 +350,8 @@ export function DayQuickEditPopover({
   useEffect(() => {
     if (optimisticDayKeyRef.current === dateKey) return
     optimisticDayKeyRef.current = dateKey
-    setOptimisticDayColor(dayColor)
     setOptimisticDayHighlight(dayHighlight)
-  }, [dateKey, dayColor, dayHighlight])
+  }, [dateKey, dayHighlight])
 
   const [style, setStyle] = useState<CSSProperties | undefined>(() =>
     buildQuickEditStyle(anchorRect, styleOptions)
@@ -515,7 +504,6 @@ export function DayQuickEditPopover({
     })()
   }
 
-  const displayDayColor = optimisticDayColor
   const displayDayHighlight = optimisticDayHighlight
 
   const activeCalendarId =
@@ -533,9 +521,7 @@ export function DayQuickEditPopover({
     setDraftLinks([])
     setDraftCalendarId(defaultCalendarId(calendars))
     setDraftTagIds([])
-    setPaletteOpen(false)
     setSelectedEvent(focusEvent)
-    setOptimisticDayColor(dayColor)
     setOrderOverride(null)
     setDragSeriesId(null)
     setDropSeriesId(null)
@@ -547,10 +533,6 @@ export function DayQuickEditPopover({
     return () => window.clearTimeout(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- seed only when day/focus changes
   }, [resolvedDayKey, focusEvent])
-
-  useEffect(() => {
-    setOptimisticDayColor(dayColor)
-  }, [dayColor])
 
   useEffect(() => {
     if (!orderOverride) return
@@ -647,10 +629,6 @@ export function DayQuickEditPopover({
       // Portaled choosers / viewers handle Esc first — leave quick edit alone.
       if (document.querySelector('.event-resource-list-root')) return
       if (document.querySelector('.attachment-viewer-root')) return
-      if (paletteOpen) {
-        setPaletteOpen(false)
-        return
-      }
       if (highlightOpen) {
         setHighlightOpen(false)
         return
@@ -659,7 +637,7 @@ export function DayQuickEditPopover({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose, paletteOpen, highlightOpen])
+  }, [onClose, highlightOpen])
 
   useEffect(() => {
     const onPointerDown = (event: PointerEvent): void => {
@@ -667,7 +645,6 @@ export function DayQuickEditPopover({
       if (!(target instanceof Element)) return
       // Keep open while interacting with the panel or its portaled flyouts.
       if (target.closest('.day-quick-edit')) return
-      if (target.closest('.day-quick-edit-palette-flyout')) return
       if (target.closest('.day-quick-edit-highlight-flyout')) return
       if (target.closest('.quick-edit-calendar-flyout')) return
       if (target.closest('.quick-edit-tag-root')) return
@@ -691,46 +668,22 @@ export function DayQuickEditPopover({
     return () => document.removeEventListener('pointerdown', onPointerDown, true)
   }, [onClose])
 
-  // Day-color / highlight palettes close when the click is outside the flyout
+  // Highlight palette closes when the click is outside the flyout
   // (including clicks inside the quick-edit panel itself).
   useEffect(() => {
-    if (!paletteOpen && !highlightOpen) return undefined
+    if (!highlightOpen) return undefined
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target
       if (!(target instanceof Element)) return
-      if (paletteOpen) {
-        const inPalette =
-          Boolean(target.closest('.day-quick-edit-palette-flyout'))
-          || Boolean(target.closest('.custom-color-panel'))
-          || Boolean(colorTriggerRef.current?.contains(target))
-        if (!inPalette) setPaletteOpen(false)
-      }
-      if (highlightOpen) {
-        const inHighlight =
-          Boolean(target.closest('.day-quick-edit-highlight-flyout'))
-          || Boolean(target.closest('.custom-color-panel'))
-          || Boolean(highlightTriggerRef.current?.contains(target))
-        if (!inHighlight) setHighlightOpen(false)
-      }
+      const inHighlight =
+        Boolean(target.closest('.day-quick-edit-highlight-flyout'))
+        || Boolean(target.closest('.custom-color-panel'))
+        || Boolean(highlightTriggerRef.current?.contains(target))
+      if (!inHighlight) setHighlightOpen(false)
     }
     document.addEventListener('pointerdown', onPointerDown, true)
     return () => document.removeEventListener('pointerdown', onPointerDown, true)
-  }, [paletteOpen, highlightOpen])
-
-  useEffect(() => {
-    if (!paletteOpen) {
-      setPaletteStyle(undefined)
-      return
-    }
-    const place = (): void => {
-      setPaletteStyle(
-        buildFooterFlyoutStyle(colorTriggerRef.current, paletteFlyoutRef.current, SWATCH_FLYOUT_FALLBACK)
-      )
-    }
-    place()
-    window.addEventListener('resize', place)
-    return () => window.removeEventListener('resize', place)
-  }, [paletteOpen])
+  }, [highlightOpen])
 
   useEffect(() => {
     if (!highlightOpen) {
@@ -1038,7 +991,7 @@ export function DayQuickEditPopover({
                           onToggleCompleted(item, e.target.checked)
                         }}
                       />
-                      <span className="day-quick-edit-row-marks" aria-hidden="true">
+                      <span className="day-quick-edit-row-marks">
                         <EventAccentGlyph
                           shapeId={item.markerShape}
                           color={accent}
@@ -1046,15 +999,19 @@ export function DayQuickEditPopover({
                           className="shrink-0"
                           title={cal?.name}
                         />
-                        <EventTagIcons event={item} tags={tags} />
                       </span>
-                      <span className="day-quick-edit-item-title">{item.title}</span>
-                      {hasLinkOrAttach ? (
-                        <span className="day-quick-edit-trailing">
-                          <EventLinkIcon event={item} />
-                          <EventAttachIcon event={item} />
+                      <span className="day-quick-edit-item-main">
+                        <span className="day-quick-edit-item-flow">
+                          <EventTagIcons event={item} tags={tags} />
+                          <span className="day-quick-edit-item-title">{item.title}</span>
+                          {hasLinkOrAttach ? (
+                            <span className="day-quick-edit-trailing">
+                              <EventLinkIcon event={item} />
+                              <EventAttachIcon event={item} />
+                            </span>
+                          ) : null}
                         </span>
-                      ) : null}
+                      </span>
                     </div>
                   </li>
                 )
@@ -1079,7 +1036,6 @@ export function DayQuickEditPopover({
                 onClick={(e) => {
                   e.preventDefault()
                   e.stopPropagation()
-                  setPaletteOpen(false)
                   setHighlightOpen((open) => !open)
                 }}
               >
@@ -1097,37 +1053,6 @@ export function DayQuickEditPopover({
                 </svg>
               </button>
             ) : null}
-            <button
-              ref={colorTriggerRef}
-              type="button"
-              className={`day-quick-edit-color-trigger${displayDayColor ? ' has-color' : ''}`}
-              style={displayDayColor ? { backgroundColor: displayDayColor } : undefined}
-              title="날짜 칸 상단 색상"
-              aria-label="날짜 칸 상단 색상"
-              aria-expanded={paletteOpen}
-              disabled={!canEdit}
-              onClick={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                setHighlightOpen(false)
-                setPaletteOpen((open) => !open)
-              }}
-            >
-              {!displayDayColor ? (
-                <svg
-                  className="day-quick-edit-color-palette-icon"
-                  viewBox="0 0 24 24"
-                  width="16"
-                  height="16"
-                  aria-hidden
-                >
-                  <path
-                    fill="currentColor"
-                    d="M12 22C6.49 22 2 17.51 2 12S6.49 2 12 2s10 4.04 10 9c0 3.31-2.69 6-6 6h-1.77c-.28 0-.5.22-.5.5 0 .12.05.23.13.33.41.47.64 1.06.64 1.67A2.5 2.5 0 0 1 12 22zm0-16c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3zm-5 3.5c-.83 0-1.5-.67-1.5-1.5S6.17 6.5 7 6.5s1.5.67 1.5 1.5S7.83 9.5 7 9.5zm10 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM7 15.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm3-8c-.83 0-1.5-.67-1.5-1.5S9.17 4.5 10 4.5s1.5.67 1.5 1.5S10.83 7.5 10 7.5z"
-                  />
-                </svg>
-              ) : null}
-            </button>
             <EventLinkButton
               links={linkList}
               onChange={handleLinksChange}
@@ -1337,29 +1262,6 @@ export function DayQuickEditPopover({
             : undefined
         }
       />
-
-      {paletteOpen && canEdit
-        ? createPortal(
-            <InteractionUI
-              ref={paletteFlyoutRef}
-              className="day-quick-edit-palette-flyout"
-              style={paletteStyle ?? { position: 'fixed', visibility: 'hidden', zIndex: 80 }}
-              onClick={(e) => e.stopPropagation()}
-              onMouseDown={(e) => e.stopPropagation()}
-            >
-              <DayColorPalette
-                compact
-                value={displayDayColor}
-                onChange={(color) => {
-                  setOptimisticDayColor(color)
-                  onDayColorChange(color)
-                }}
-                onRequestClose={() => setPaletteOpen(false)}
-              />
-            </InteractionUI>,
-            document.body
-          )
-        : null}
 
       {highlightOpen && canEdit && onDayHighlightChange
         ? createPortal(

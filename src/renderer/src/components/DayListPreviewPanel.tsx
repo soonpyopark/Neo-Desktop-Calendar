@@ -787,6 +787,19 @@ export function DayListPreviewPanel({
     setCollapsedEvents(new Set())
   }, [viewMonth])
 
+  // Opening the panel — if this month includes today, land on today's row (same as [오늘]).
+  const wasOpenRef = useRef(false)
+  useEffect(() => {
+    const justOpened = open && !wasOpenRef.current
+    wasOpenRef.current = open
+    if (!justOpened) return
+    const now = new Date()
+    const currentMonth = now.getFullYear() * 12 + now.getMonth()
+    if (year * 12 + month === currentMonth) {
+      setTodayRequest((prev) => prev + 1)
+    }
+  }, [open, year, month])
+
   // [오늘] — declared after the reset above so it wins when the month also changed.
   useEffect(() => {
     if (todayRequest === 0) return

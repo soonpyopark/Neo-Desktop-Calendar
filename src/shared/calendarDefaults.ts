@@ -119,6 +119,7 @@ export function createDefaultSettings(): StoreSettings {
       monthDisplayRange: 'full-month',
       dayListSortDesc: true,
       wrapEventTitles: true,
+      narrowWeekendColumns: false,
       ...DEFAULT_EVENT_TEXT_OPTIONS,
       colorScheme: 'light',
       accentColor: DEFAULT_ACCENT_COLOR,

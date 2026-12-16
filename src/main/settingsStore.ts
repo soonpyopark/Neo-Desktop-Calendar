@@ -38,6 +38,14 @@ export class SettingsStore {
     this.calendarStore.setAuthSession(session)
   }
 
+  getLastLoginId(): string | null {
+    return this.calendarStore.getLastLoginId()
+  }
+
+  setLastLoginId(loginId: string | null | undefined): void {
+    this.calendarStore.setLastLoginId(loginId)
+  }
+
   listBrowserSessions(): Array<{ token: string; loginId: string }> {
     return this.calendarStore.listBrowserSessions()
   }

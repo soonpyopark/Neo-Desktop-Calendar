@@ -62,12 +62,12 @@ export function EventLinkButton({
       const btn = rootRef.current?.querySelector('button')
       if (!btn) return
       const ar = btn.getBoundingClientRect()
-      // Match color-palette left: align to the day-color trigger in the same footer.
+      // Align to the day-highlight trigger (leftmost footer control) when present.
       const footerLeft = btn.closest('.day-quick-edit-footer-left')
-      const colorTrigger = footerLeft?.querySelector(
-        '.day-quick-edit-color-trigger'
+      const highlightTrigger = footerLeft?.querySelector(
+        '.day-quick-edit-highlight-trigger'
       ) as HTMLElement | null
-      const alignLeft = (colorTrigger?.getBoundingClientRect() ?? ar).left
+      const alignLeft = (highlightTrigger?.getBoundingClientRect() ?? ar).left
       const footer = btn.closest('.day-quick-edit-footer')?.getBoundingClientRect()
       const flyout = flyoutRef.current
       const width = flyout?.offsetWidth || Math.min(280, window.innerWidth - VIEWPORT_PAD * 2)

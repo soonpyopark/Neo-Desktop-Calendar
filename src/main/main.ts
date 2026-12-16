@@ -202,12 +202,31 @@ let agent: AgentConnection
 let agentCaPem: string | null = null
 /** Created after `app.whenReady` — Session.fromPartition requires a ready app. */
 let agentSession: Electron.Session | null = null
+let switchingAgent = false
 
 function getAgentSession(): Electron.Session {
   if (!agentSession) {
     agentSession = session.fromPartition('persist:neo-agent-tls')
   }
   return agentSession
+}
+
+/** Switch agent origin (null = local). Shared by IPC and tray escape hatch. */
+async function applyAgentOrigin(input: string | null): Promise<void> {
+  if (!agent) throw new Error('에이전트가 준비되지 않았습니다.')
+  if (switchingAgent) throw new Error('사용 방식을 전환하는 중입니다.')
+  const previous = agent.status.origin
+  const normalized = input === null ? null : String(input ?? '')
+  switchingAgent = true
+  try {
+    await agent.switchTo(normalized)
+    if (previous === agent.status.origin) return
+    pendingDayDoubleClick = null
+    panelWindowManager?.closeAll({ force: true })
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload()
+  } finally {
+    switchingAgent = false
+  }
 }
 let desktopMode: DesktopModeController
 /** Pending cold-start restore for the current main window (null once shown). */
@@ -492,7 +511,7 @@ function openFloatingDayQuickEdit(payload: OpenDayQuickEditPayload): void {
   if (!(agent?.status.origin ? agent.authUser : auth?.getUser())) {
     panelWindowManager.openEmbedded({
       mainWindow: win,
-      init: { kind: 'login', dismissible: true },
+      init: { kind: 'login', dismissible: false },
       anchorClient: null,
       topLevel: true
     })
@@ -620,7 +639,7 @@ function createWindow(options: { recovering?: boolean } = {}): void {
       focusable: true,
       show: false,
       backgroundColor: '#00000000',
-      title: APP_NAME,
+      title: app.isPackaged ? APP_NAME : `${APP_NAME} (dev)`,
       webPreferences: {
         preload: join(__dirname, '../preload/index.js'),
         contextIsolation: true,
@@ -723,6 +742,17 @@ function createWindow(options: { recovering?: boolean } = {}): void {
     tray?.hideToTray?.()
   })
 
+  // Guest login is a separate always-on-top panel; main focus/show can bury it.
+  const raiseGuestLoginWall = (): void => {
+    const loggedIn = agent?.status.origin
+      ? Boolean(agent.authUser)
+      : Boolean(auth?.getUser())
+    if (loggedIn) return
+    panelWindowManager?.raiseLoginWall()
+  }
+  win.on('focus', raiseGuestLoginWall)
+  win.on('show', raiseGuestLoginWall)
+
   if (process.env.ELECTRON_RENDERER_URL) {
     void win.loadURL(process.env.ELECTRON_RENDERER_URL)
     win.webContents.once('did-finish-load', () => {
@@ -743,10 +773,10 @@ function registerIpc(): void {
   const ipcMain = {
     on: nativeIpcMain.on.bind(nativeIpcMain),
     handle: (channel: string, handler: Parameters<typeof nativeIpcMain.handle>[1]) => {
-      nativeIpcMain.handle(channel, (event, ...args) => {
+      nativeIpcMain.handle(channel, async (event, ...args) => {
         if (!agent.status.origin || !isAgentRoutedChannel(channel)) return handler(event, ...args)
         const owner = resolveNativeDialogParent(event) ?? undefined
-        return callAgentCalendarRoute(agent, {
+        const result = await callAgentCalendarRoute(agent, {
           getAppSettings: () => settingsStore.getSettings(),
           getRunAtStartup: () => getShellRunAtStartup(calendarStore.getSnapshot().settings),
           patchRunAtStartup: (enabled) => {
@@ -775,6 +805,13 @@ function registerIpc(): void {
           },
           changed: notifyRendererStoreChanged
         }, channel, args)
+        if (channel === 'login' && result && typeof result === 'object') {
+          const loginResult = result as { ok?: boolean; user?: { loginId?: string } }
+          if (loginResult.ok && loginResult.user?.loginId) {
+            calendarStore.setLastLoginId(loginResult.user.loginId)
+          }
+        }
+        return result
       })
     }
   }
@@ -829,21 +866,8 @@ function registerIpc(): void {
     agent.bumpTlsTrust()
     return agentTrustedCaInfo(app.getPath('userData'))
   })
-  let switchingAgent = false
   nativeIpcMain.handle('agent:set-origin', async (_event, input: string | null) => {
-    if (switchingAgent) throw new Error('사용 방식을 전환하는 중입니다.')
-    const previous = agent.status.origin
-    const normalized = input === null ? null : String(input ?? '')
-    switchingAgent = true
-    try {
-      await agent.switchTo(normalized)
-      if (previous === agent.status.origin) return
-      pendingDayDoubleClick = null
-      panelWindowManager?.closeAll({ force: true })
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload()
-    } finally {
-      switchingAgent = false
-    }
+    await applyAgentOrigin(input)
   })
 
   const snapshotForUser = (
@@ -995,6 +1019,7 @@ function registerIpc(): void {
   ipcMain.handle('set-window-bounds', (_event, bounds) => desktopMode.setWindowBounds(bounds))
 
   ipcMain.handle('get-auth', () => auth.getUser())
+  ipcMain.handle('auth:last-login-id', () => calendarStore.getLastLoginId())
   ipcMain.handle('auth:show-default-admin-hint', () =>
     membersStore.isDefaultAdminPasswordActive()
   )
@@ -1808,6 +1833,11 @@ function bootApp(): void {
       for (const window of BrowserWindow.getAllWindows()) {
         if (!window.isDestroyed()) window.webContents.send('agent:status-changed', status)
       }
+      try {
+        tray?.rebuildMenu?.()
+      } catch {
+        /* ignore */
+      }
     }
   })
   const savedAgent = readJsonFile<AgentProfile>(agentProfilePath)
@@ -1865,7 +1895,17 @@ function bootApp(): void {
     desktopMode,
     getDataRoot: () => calendarStore.dataRoot,
     requestQuit,
-    webServer
+    webServer,
+    getAgentOrigin: () => agent.status.origin,
+    switchAgentToLocal: async () => {
+      await applyAgentOrigin(null)
+    },
+    onRaisedMainWindow: () => {
+      const loggedIn = agent?.status.origin
+        ? Boolean(agent.authUser)
+        : Boolean(auth?.getUser())
+      if (!loggedIn) panelWindowManager?.raiseLoginWall()
+    }
   })
 
   // MDC StartWebServerOnLaunch — default Local; refresh tray checkmarks after listen.

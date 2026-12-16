@@ -56,6 +56,13 @@ function attachmentForm(uploads: Array<{ name: string; data: Uint8Array | number
 }
 
 export function isAgentRoutedChannel(channel: string): boolean {
+  // Shell-local auth helpers — never forward to the Mac server.
+  if (
+    channel === 'auth:last-login-id' ||
+    channel === 'auth:show-default-admin-hint'
+  ) {
+    return false
+  }
   return /^(calendar|attachments|web-server|store-backup|auth):/.test(channel) ||
     ['get-auth', 'login', 'logout'].includes(channel)
 }

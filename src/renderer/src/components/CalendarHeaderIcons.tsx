@@ -344,13 +344,25 @@ export function ResetWindowSizeIcon(): ReactElement {
   return (
     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
       <path
-        d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5M8 8h8v8H8z"
+        d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"
         fill="none"
         stroke="currentColor"
         strokeWidth="1.7"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+      <text
+        x="12"
+        y="12.5"
+        textAnchor="middle"
+        dominantBaseline="central"
+        fill="currentColor"
+        fontSize="11"
+        fontWeight="700"
+        fontFamily="Segoe UI, Malgun Gothic, sans-serif"
+      >
+        C
+      </text>
     </svg>
   )
 }

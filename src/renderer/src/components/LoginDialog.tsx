@@ -6,7 +6,8 @@ import {
   type ReactElement
 } from 'react'
 import { InteractionUI } from './InteractionUI'
-import { useAgentStatus } from './AgentModeSettings'
+import { useAppDialog } from './AppDialogProvider'
+import { confirmAndSwitchAgentToLocal, useAgentStatus } from './AgentModeSettings'
 
 export type LoginDialogProps = {
   open: boolean
@@ -54,13 +55,20 @@ export function LoginDialog({
   onSubmit
 }: LoginDialogProps): ReactElement | null {
   const isFloating = surface === 'floating'
-  const agentOrigin = useAgentStatus()?.origin
+  const agentStatus = useAgentStatus()
+  const agentOrigin = agentStatus?.origin
+  const agentDisconnected = Boolean(agentOrigin && !agentStatus?.connected)
+  const { confirm } = useAppDialog()
   const [loginId, setLoginId] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [remember, setRemember] = useState(true)
   const [showDefaultAdminHint, setShowDefaultAdminHint] = useState(false)
+  const [localBusy, setLocalBusy] = useState(false)
   const idInputRef = useRef<HTMLInputElement | null>(null)
+  const passwordInputRef = useRef<HTMLInputElement | null>(null)
+  const prefilledIdRef = useRef(false)
+  const formBusy = busy || localBusy
 
   useEffect(() => {
     if (!open) return
@@ -69,6 +77,7 @@ export function LoginDialog({
     setShowPassword(false)
     setRemember(true)
     setShowDefaultAdminHint(false)
+    prefilledIdRef.current = false
 
     let cancelled = false
     void (async () => {
@@ -78,13 +87,25 @@ export function LoginDialog({
       } catch {
         if (!cancelled) setShowDefaultAdminHint(false)
       }
+      try {
+        const lastId = (await window.neoCalendar.getLastLoginId?.())?.trim() ?? ''
+        if (!cancelled && lastId) {
+          setLoginId(lastId)
+          prefilledIdRef.current = true
+        }
+      } catch {
+        /* ignore — empty id field */
+      }
     })()
 
     // Retry focus briefly — desktop undock/activate can steal focus once.
+    // Prefer password when the last login id was prefilled.
     let attempts = 0
     const tryFocus = (): void => {
       if (cancelled) return
-      const el = idInputRef.current
+      const el = prefilledIdRef.current
+        ? passwordInputRef.current ?? idInputRef.current
+        : idInputRef.current
       if (!el) return
       el.focus({ preventScroll: true })
       attempts += 1
@@ -98,10 +119,12 @@ export function LoginDialog({
     }
     window.addEventListener('focus', focusAfterWindowActivation)
     const timer = window.setTimeout(tryFocus, 0)
+    const focusAfterPrefill = window.setTimeout(tryFocus, 80)
     return () => {
       cancelled = true
       window.removeEventListener('focus', focusAfterWindowActivation)
       window.clearTimeout(timer)
+      window.clearTimeout(focusAfterPrefill)
     }
   }, [open])
 
@@ -121,7 +144,17 @@ export function LoginDialog({
     void onSubmit(loginId.trim(), password, remember)
   }
 
-  const canSubmit = Boolean(loginId.trim() && password) && !busy
+  const canSubmit = Boolean(loginId.trim() && password) && !formBusy
+
+  const switchToLocal = async (): Promise<void> => {
+    if (formBusy) return
+    setLocalBusy(true)
+    try {
+      await confirmAndSwitchAgentToLocal(confirm)
+    } finally {
+      setLocalBusy(false)
+    }
+  }
 
   const formBody = (
     <form className="mdc-login-form" onSubmit={handleSubmit}>
@@ -131,7 +164,7 @@ export function LoginDialog({
           className="mdc-login-close"
           onClick={onClose}
           onMouseDown={(event) => event.stopPropagation()}
-          disabled={busy}
+          disabled={formBusy}
           aria-label="로그인 창 닫기"
         >
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
@@ -146,7 +179,13 @@ export function LoginDialog({
       <h2 id="login-dialog-title" className="mdc-login-title">
         로그인
       </h2>
-      <p className="mdc-login-subtitle">{agentOrigin ? `${agentOrigin} 서버 계정으로 로그인합니다.` : '회원 계정으로 로그인한 뒤 캘린더를 이용합니다.'}</p>
+      <p className="mdc-login-subtitle">
+        {agentOrigin
+          ? agentDisconnected
+            ? `서버에 연결할 수 없습니다. ${agentOrigin}`
+            : `${agentOrigin} 서버 계정으로 로그인합니다.`
+          : '회원 계정으로 로그인한 뒤 캘린더를 이용합니다.'}
+      </p>
       {showDefaultAdminHint ? (
         <p className="mdc-login-default-hint">
           최초 로그인 ID / PWD : admin / admin1234 (변경 후 사용)
@@ -163,7 +202,7 @@ export function LoginDialog({
             value={loginId}
             autoFocus
             autoComplete="username"
-            disabled={busy}
+            disabled={formBusy}
             onChange={(event) => setLoginId(event.target.value)}
           />
         </label>
@@ -171,11 +210,12 @@ export function LoginDialog({
           비밀번호
           <div className="mdc-login-password-wrap">
             <input
+              ref={passwordInputRef}
               type={showPassword ? 'text' : 'password'}
               className="mdc-login-input mdc-login-input--password"
               value={password}
               autoComplete="current-password"
-              disabled={busy}
+              disabled={formBusy}
               onChange={(event) => setPassword(event.target.value)}
             />
             <button
@@ -183,7 +223,7 @@ export function LoginDialog({
               className="mdc-login-eye"
               aria-label={showPassword ? '비밀번호 숨기기' : '비밀번호 표시'}
               aria-pressed={showPassword}
-              disabled={busy}
+              disabled={formBusy}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => setShowPassword((prev) => !prev)}
             >
@@ -195,19 +235,35 @@ export function LoginDialog({
 
       {error ? <p className="mdc-login-error">{error}</p> : null}
 
+      {agentOrigin ? (
+        <div className="mdc-login-agent-escape">
+          <button
+            type="button"
+            className="mdc-login-btn mdc-login-btn--local"
+            disabled={formBusy}
+            onClick={() => void switchToLocal()}
+          >
+            {localBusy ? '전환 중…' : '이 컴퓨터에서 사용'}
+          </button>
+          <p className="mdc-login-agent-escape-hint">
+            서버 없이 이 PC의 로컬 일정으로 전환합니다.
+          </p>
+        </div>
+      ) : null}
+
       <div className="mdc-login-footer">
         <label className="mdc-login-remember">
           <input
             type="checkbox"
             checked={remember}
-            disabled={busy}
+            disabled={formBusy}
             onChange={(event) => setRemember(event.target.checked)}
           />
           로그인 유지
         </label>
         <div className="mdc-login-actions">
           {dismissible ? (
-            <button type="button" className="mdc-login-btn" onClick={onClose} disabled={busy}>
+            <button type="button" className="mdc-login-btn" onClick={onClose} disabled={formBusy}>
               취소
             </button>
           ) : null}

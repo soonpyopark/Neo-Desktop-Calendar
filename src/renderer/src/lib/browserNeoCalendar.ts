@@ -15,6 +15,25 @@ import { clearOfflineQueue, clearOfflineSnapshot } from './offlineStore'
 
 const TOKEN_KEY = 'neo-calendar-auth-token'
 const TOKEN_KEY_SESSION = 'neo-calendar-auth-token-session'
+const LAST_LOGIN_ID_KEY = 'neo-calendar-last-login-id'
+
+function readLastLoginId(): string | null {
+  try {
+    const id = localStorage.getItem(LAST_LOGIN_ID_KEY)?.trim()
+    return id || null
+  } catch {
+    return null
+  }
+}
+
+function writeLastLoginId(loginId: string | null | undefined): void {
+  try {
+    const id = String(loginId ?? '').trim()
+    if (id) localStorage.setItem(LAST_LOGIN_ID_KEY, id)
+  } catch {
+    /* ignore */
+  }
+}
 
 function getToken(): string | null {
   try {
@@ -425,6 +444,7 @@ export function installBrowserNeoCalendar(): void {
       )
       return result.user
     },
+    getLastLoginId: async () => readLastLoginId(),
     showDefaultAdminHint: async () => {
       try {
         const result = await http<{ show?: boolean }>('GET', '/api/auth/default-admin-hint')
@@ -490,6 +510,7 @@ export function installBrowserNeoCalendar(): void {
             retryAfterSec: result.retryAfterSec
           }
         }
+        writeLastLoginId(result.user.loginId)
         const keep = Boolean(remember)
         setToken(result.token, keep)
         // Confirm storage before reload — Safari private / blocked storage must not look like success.

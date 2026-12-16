@@ -374,6 +374,25 @@ function ViewOptionsPanel({
             <span className="text-gcal-muted"> (해제하면 4주씩 표시하며, 이전 주·다음 주로 이동할 수 있습니다)</span>
           </span>
         </label>
+        <label className="flex items-center gap-2.5 text-sm text-gcal-body">
+          <input
+            type="checkbox"
+            checked={Boolean(vo.narrowWeekendColumns)}
+            onChange={(e) => {
+              void onPatchStore({
+                viewOptions: { narrowWeekendColumns: e.target.checked }
+              }).catch(async (error) => {
+                await alert(
+                  error instanceof Error ? error.message : '주말 칸 너비 설정을 저장하지 못했습니다.'
+                )
+              })
+            }}
+          />
+          <span>
+            토요일·일요일 칸 너비 줄이기
+            <span className="text-gcal-muted"> (월간·주간 보기에서 주중 칸을 넓힙니다)</span>
+          </span>
+        </label>
       </div>
 
       <fieldset className="mt-8 space-y-3 border-0 p-0">

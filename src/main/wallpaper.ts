@@ -1,5 +1,6 @@
 import { BrowserWindow, screen } from 'electron'
 import koffi from 'koffi'
+import { isDesktopFogRiskProfile } from './desktopFogRisk'
 import { dipBoundsToPhysical } from './displayGeometry'
 import type { DesktopEmbedIssue, WidgetBounds } from '../shared/ipc'
 
@@ -25,6 +26,10 @@ const SWP_NOZORDER = 0x0004
 const GA_PARENT = 1
 const SMTO_ABORTIFHUNG = 0x0002
 const WM_SPAWN_WORKERW = 0x052c
+const RDW_INVALIDATE = 0x0001
+const RDW_ERASE = 0x0004
+const RDW_ALLCHILDREN = 0x0080
+const RDW_UPDATENOW = 0x0100
 
 type User32Api = {
   FindWindowW: (...args: unknown[]) => unknown
@@ -40,6 +45,7 @@ type User32Api = {
   ScreenToClient: (...args: unknown[]) => unknown
   IsWindow: (...args: unknown[]) => unknown
   GetClassNameW: (...args: unknown[]) => unknown
+  RedrawWindow: (...args: unknown[]) => unknown
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   EnumWindowsProc: any
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -128,6 +134,7 @@ function getUser32(): User32Api {
     ]),
     IsWindow: user32.func('IsWindow', 'bool', ['void *']),
     GetClassNameW: user32.func('GetClassNameW', 'int', ['void *', 'void *', 'int']),
+    RedrawWindow: user32.func('RedrawWindow', 'bool', ['void *', 'void *', 'void *', 'uint32']),
     EnumWindowsProc,
     RECT,
     POINT
@@ -298,17 +305,31 @@ export function isExplorerDesktopReady(): boolean {
   return getDesktopShellIdentity() !== null
 }
 
+function spawnWorkerHost(progman: bigint, raised: boolean): void {
+  getUser32().SendMessageTimeoutW(
+    progman,
+    WM_SPAWN_WORKERW,
+    raised ? 0xdn : 0n,
+    raised ? 0x1n : 0n,
+    SMTO_ABORTIFHUNG,
+    1000,
+    null
+  )
+}
+
 /**
  * Find the WorkerW that sits behind SHELLDLL_DefView.
  * Reuse Explorer's existing host first. Spawn only when it is missing and
  * the desktop shell is already up — throttle re-requests so recovery retries
  * can recover after a late Explorer layout (Win11 multi-monitor / 26H2).
+ *
+ * Fog-risk (Intel iGPU + 24H2+): try classic (0,0) before raised (0xD,1);
+ * fall back to the normal raised-first path if classic does not yield a host.
  */
 function findWorkerW(shellIdentity: string): bigint {
   let workerw = findExistingWorkerW()
   if (workerw) return workerw
 
-  const api = getUser32()
   const progman = findProgman()
   if (progman === 0n) return 0n
 
@@ -318,31 +339,53 @@ function findWorkerW(shellIdentity: string): bigint {
   if (!canSpawn) return 0n
 
   const raised = isRaisedDesktop(progman)
+  const fogRisk = isDesktopFogRiskProfile()
   spawnedForShell = shellIdentity
   lastWorkerSpawnAt = now
+
+  if (fogRisk && raised) {
+    console.log('[wallpaper] WorkerW missing — fog-risk bypass: classic (0,0) first')
+    spawnWorkerHost(progman, false)
+    workerw = findExistingWorkerW()
+    if (workerw) return workerw
+    console.log('[wallpaper] classic spawn missed — fallback raised-desktop (0xD,1)')
+    spawnWorkerHost(progman, true)
+    workerw = findExistingWorkerW()
+    if (workerw) return workerw
+    spawnWorkerHost(progman, false)
+    return findExistingWorkerW()
+  }
+
   console.log(
     `[wallpaper] WorkerW missing — requesting ${raised ? 'raised-desktop (0xD,1)' : 'classic (0,0)'} host`
   )
   // Win11 24H2+: (0xD, 1) creates the Progman-child wallpaper WorkerW.
   // Classic Win10: (0, 0) creates the top-level WorkerW after DefView.
-  api.SendMessageTimeoutW(
-    progman,
-    WM_SPAWN_WORKERW,
-    raised ? 0xdn : 0n,
-    raised ? 0x1n : 0n,
-    SMTO_ABORTIFHUNG,
-    1000,
-    null
-  )
+  spawnWorkerHost(progman, raised)
   workerw = findExistingWorkerW()
   if (workerw) return workerw
 
   // Some shells need the classic spawn after a failed raised attempt (or vice versa).
   if (raised) {
-    api.SendMessageTimeoutW(progman, WM_SPAWN_WORKERW, 0n, 0n, SMTO_ABORTIFHUNG, 1000, null)
+    spawnWorkerHost(progman, false)
     workerw = findExistingWorkerW()
   }
   return workerw
+}
+
+/** Soft nudge so DWM may refresh wallpaper after detach on fog-risk GPUs. */
+function nudgeDesktopComposition(): void {
+  if (!isDesktopFogRiskProfile()) return
+  try {
+    const api = getUser32()
+    const flags = RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW
+    const progman = findProgman()
+    if (progman) api.RedrawWindow(progman, null, null, flags)
+    const workerw = findExistingWorkerW()
+    if (workerw) api.RedrawWindow(workerw, null, null, flags)
+  } catch {
+    /* best-effort */
+  }
 }
 
 function findDesktopShellWindow(): bigint {
@@ -696,6 +739,7 @@ export function clearWallpaperPin(win?: BrowserWindow | null, bounds?: WidgetBou
         SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW
       )
       console.log('[wallpaper] Detached from WorkerW — footprint restored', footprint)
+      nudgeDesktopComposition()
     }
     win.setBounds(footprint)
     return true

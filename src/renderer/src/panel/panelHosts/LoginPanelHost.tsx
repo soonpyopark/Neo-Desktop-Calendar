@@ -32,7 +32,7 @@ export function LoginPanelHost({ init }: { init: Init }): ReactElement {
     const observer = new ResizeObserver(fitToContent)
     observer.observe(root)
     return () => observer.disconnect()
-  }, [busy, error, init.dismissible])
+  }, [busy, error])
 
   const handleLogin = async (
     loginId: string,
@@ -61,8 +61,10 @@ export function LoginPanelHost({ init }: { init: Init }): ReactElement {
           open
           busy={busy}
           error={error}
-          dismissible={init.dismissible !== false}
-          onClose={closePanel}
+          dismissible={false}
+          onClose={() => {
+            /* Guest wall — stay open until login succeeds (closePanel runs after ok). */
+          }}
           onSubmit={handleLogin}
         />
       </div>

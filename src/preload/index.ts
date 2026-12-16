@@ -261,6 +261,8 @@ const api: NeoCalendarApi = {
     }
   },
   getAuth: () => ipcRenderer.invoke('get-auth'),
+  getLastLoginId: () =>
+    ipcRenderer.invoke('auth:last-login-id') as Promise<string | null>,
   showDefaultAdminHint: () =>
     ipcRenderer.invoke('auth:show-default-admin-hint') as Promise<boolean>,
   changePassword: (input) =>

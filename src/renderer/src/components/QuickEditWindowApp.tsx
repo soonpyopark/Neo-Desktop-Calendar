@@ -138,7 +138,6 @@ export function QuickEditWindowApp(): ReactElement | null {
     setEventRange(init.dateKey, init.dateKey)
   }, [init?.dateKey, setEventRange])
 
-  const dayColors = store.settings.dayColors ?? {}
   const dayHighlights = store.settings.dayHighlights ?? {}
   const eventsHidden = init?.eventsHidden ?? false
   const viewMode = init?.viewMode ?? 'month'
@@ -435,7 +434,6 @@ export function QuickEditWindowApp(): ReactElement | null {
         events={eventsHidden ? [] : visibleEvents}
         calendars={store.calendars}
         tags={store.tags}
-        dayColor={dayColors[init.dateKey] ?? null}
         dayHighlight={dayHighlights[init.dateKey] ?? null}
         anchorRect={anchorRect}
         canEdit={canEdit}
@@ -468,12 +466,6 @@ export function QuickEditWindowApp(): ReactElement | null {
         }}
         onDeleteEvent={(event) => {
           void handleQuickEditDeleteEvent(event)
-        }}
-        onDayColorChange={(color) => {
-          const next = { ...dayColors }
-          if (!color) delete next[init.dateKey]
-          else next[init.dateKey] = color
-          void patchStoreSettings({ dayColors: next })
         }}
         onDayHighlightChange={(color) => {
           const next = { ...dayHighlights }

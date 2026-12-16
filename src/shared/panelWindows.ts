@@ -454,7 +454,8 @@ export function computePanelWindowBounds(options: {
       mainSize,
       workArea,
       width: 392,
-      height: 340
+      // Tall enough for agent “이 컴퓨터에서 사용” escape + default-admin hint.
+      height: 420
     })
   }
 
