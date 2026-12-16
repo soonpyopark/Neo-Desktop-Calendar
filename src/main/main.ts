@@ -987,7 +987,7 @@ function registerIpc(): void {
   ipcMain.handle('enter-desktop', () =>
     desktopMode.enterDesktop({ intentional: true, force: false })
   )
-  ipcMain.handle('enter-window', () => desktopMode.enterWindow())
+  ipcMain.handle('enter-window', () => desktopMode.enterWindow({ force: true }))
   ipcMain.handle('reset-window-size', async (event) => {
     if (event.sender !== mainWindow?.webContents) return
     desktopMode.resetWindowSize()
@@ -1196,6 +1196,10 @@ function registerIpc(): void {
   )
   ipcMain.handle('logout', () => {
     auth.logout()
+    // WorkerW click-through / idle re-embed blocks password typing — leave desktop mode.
+    if (desktopMode.getLaunchMode() === 'desktop') {
+      desktopMode.enterWindow({ force: true })
+    }
     notifyStoreChanged()
     notifyAuthChanged()
   })

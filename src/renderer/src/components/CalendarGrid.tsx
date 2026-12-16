@@ -767,8 +767,19 @@ export function CalendarGrid({
     setLoginError(null)
     // Always show login inside the main calendar shell (never a floating panel).
     window.neoCalendar?.closePanelSlot?.('login')
-    setLoginOpen(true)
-  }, [])
+    // Desktop/WorkerW cannot reliably take password IME input — switch to window mode first.
+    void (async () => {
+      if (modeEmbeddedRef.current.mode === 'desktop' && window.neoCalendar?.enterWindow) {
+        try {
+          const status = await window.neoCalendar.enterWindow()
+          onModeChange(status.mode)
+        } catch {
+          /* still show the login wall */
+        }
+      }
+      setLoginOpen(true)
+    })()
+  }, [onModeChange])
   promptLoginRef.current = promptLogin
 
   const requireEdit = useCallback((): boolean => {
