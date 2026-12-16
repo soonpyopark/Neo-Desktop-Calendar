@@ -2829,6 +2829,36 @@ input[type='search']::-ms-clear,
   margin: 0;
 }
 
+.mdc-login-quit {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--login-ink) 6%, transparent);
+  color: color-mix(in srgb, var(--login-ink) 72%, transparent);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.mdc-login-quit:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--login-ink) 12%, transparent);
+  color: var(--login-ink);
+}
+
+.mdc-login-quit:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .mdc-login-close {
   position: absolute;
   top: 12px;

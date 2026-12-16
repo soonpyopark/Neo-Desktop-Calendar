@@ -376,6 +376,20 @@ function syncOwnerNameFromLoginId(loginId: string): void {
   calendarStore.patchStoreSettings({ ownerName: id })
 }
 
+/**
+ * WorkerW click-through / idle re-embed blocks password IME — leave desktop before login UI.
+ * Safe before/after local or agent-routed logout (force re-applies window chrome).
+ */
+function leaveDesktopForAuthUi(): void {
+  if (!desktopMode) return
+  // Always force: mode may already read 'window' while HWND is still under WorkerW.
+  try {
+    desktopMode.enterWindow({ force: true })
+  } catch (error) {
+    console.warn('[main] leaveDesktopForAuthUi failed', error)
+  }
+}
+
 function hitTestScreenOrigin(): { x: number; y: number } | null {
   const locked = desktopMode?.getLockedBounds() ?? null
   const live =
@@ -768,43 +782,49 @@ function registerIpc(): void {
     handle: (channel: string, handler: Parameters<typeof nativeIpcMain.handle>[1]) => {
       nativeIpcMain.handle(channel, async (event, ...args) => {
         if (!agent.status.origin || !isAgentRoutedChannel(channel)) return handler(event, ...args)
+        // Agent routes skip the local `logout` handler — leave WorkerW first for login IME.
+        if (channel === 'logout') leaveDesktopForAuthUi()
         const owner = resolveNativeDialogParent(event) ?? undefined
-        const result = await callAgentCalendarRoute(agent, {
-          getAppSettings: () => settingsStore.getSettings(),
-          getRunAtStartup: () => getShellRunAtStartup(calendarStore.getSnapshot().settings),
-          patchRunAtStartup: (enabled) => {
-            calendarStore.patchStoreSettings({ viewOptions: { runAtStartup: enabled } }, null, 'native')
-            syncLoginItemFromStore(calendarStore)
-          },
-          pickAttachments: async () => {
-            const options: Electron.OpenDialogOptions = {
-              title: '서버 일정에 첨부할 파일 선택',
-              properties: ['openFile', 'multiSelections'],
-              buttonLabel: '첨부'
+        try {
+          const result = await callAgentCalendarRoute(agent, {
+            getAppSettings: () => settingsStore.getSettings(),
+            getRunAtStartup: () => getShellRunAtStartup(calendarStore.getSnapshot().settings),
+            patchRunAtStartup: (enabled) => {
+              calendarStore.patchStoreSettings({ viewOptions: { runAtStartup: enabled } }, null, 'native')
+              syncLoginItemFromStore(calendarStore)
+            },
+            pickAttachments: async () => {
+              const options: Electron.OpenDialogOptions = {
+                title: '서버 일정에 첨부할 파일 선택',
+                properties: ['openFile', 'multiSelections'],
+                buttonLabel: '첨부'
+              }
+              const result = await withNativeDialog(() => owner
+                ? dialog.showOpenDialog(owner, options)
+                : dialog.showOpenDialog(options))
+              return result.canceled ? [] : result.filePaths
+            },
+            saveDownload: async (filename, bytes) => {
+              const options = { defaultPath: join(app.getPath('downloads'), filename) }
+              const result = await withNativeDialog(() => owner
+                ? dialog.showSaveDialog(owner, options)
+                : dialog.showSaveDialog(options))
+              if (result.canceled || !result.filePath) return null
+              await writeFile(result.filePath, bytes)
+              return result.filePath
+            },
+            changed: notifyRendererStoreChanged
+          }, channel, args)
+          if (channel === 'login' && result && typeof result === 'object') {
+            const loginResult = result as { ok?: boolean; user?: { loginId?: string } }
+            if (loginResult.ok && loginResult.user?.loginId) {
+              calendarStore.setLastLoginId(loginResult.user.loginId)
             }
-            const result = await withNativeDialog(() => owner
-              ? dialog.showOpenDialog(owner, options)
-              : dialog.showOpenDialog(options))
-            return result.canceled ? [] : result.filePaths
-          },
-          saveDownload: async (filename, bytes) => {
-            const options = { defaultPath: join(app.getPath('downloads'), filename) }
-            const result = await withNativeDialog(() => owner
-              ? dialog.showSaveDialog(owner, options)
-              : dialog.showSaveDialog(options))
-            if (result.canceled || !result.filePath) return null
-            await writeFile(result.filePath, bytes)
-            return result.filePath
-          },
-          changed: notifyRendererStoreChanged
-        }, channel, args)
-        if (channel === 'login' && result && typeof result === 'object') {
-          const loginResult = result as { ok?: boolean; user?: { loginId?: string } }
-          if (loginResult.ok && loginResult.user?.loginId) {
-            calendarStore.setLastLoginId(loginResult.user.loginId)
           }
+          return result
+        } finally {
+          if (channel === 'logout') leaveDesktopForAuthUi()
         }
-        return result
       })
     }
   }
@@ -1195,13 +1215,13 @@ function registerIpc(): void {
     }
   )
   ipcMain.handle('logout', () => {
+    leaveDesktopForAuthUi()
     auth.logout()
-    // WorkerW click-through / idle re-embed blocks password typing — leave desktop mode.
-    if (desktopMode.getLaunchMode() === 'desktop') {
-      desktopMode.enterWindow({ force: true })
-    }
     notifyStoreChanged()
     notifyAuthChanged()
+  })
+  ipcMain.handle('quit-app', () => {
+    requestQuit()
   })
 
   ipcMain.handle('get-settings', () => settingsStore.getSettings())

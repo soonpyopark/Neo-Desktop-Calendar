@@ -512,6 +512,8 @@ export type NeoCalendarApi = {
   }>
   login: (loginId: string, password: string, remember?: boolean) => Promise<LoginResult>
   logout: () => Promise<void>
+  /** Electron only — tray「종료」와 동일하게 프로세스 종료. */
+  quitApp?: () => Promise<void>
   getSettings: () => Promise<AppSettings>
   patchSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
   /** MDC-compatible calendar store */

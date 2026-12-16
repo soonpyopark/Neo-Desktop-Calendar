@@ -802,7 +802,9 @@ export class DesktopModeController {
     const win = this.getWindow()
     if (!win) return this.getStatus()
 
-    if (!options.fromRestore && this.mode === 'window' && !this.recoveryIssue) {
+    // `force` (login/logout IME) must always detach + apply window chrome — even if
+    // mode is already 'window' after a partial/failed leave from WorkerW.
+    if (!options.fromRestore && !options.force && this.mode === 'window' && !this.recoveryIssue) {
       win.show()
       win.focus()
       win.moveTop()

@@ -207,6 +207,19 @@ export function LoginDialog({
     }
   }
 
+  const quitApp = (): void => {
+    void window.neoCalendar?.quitApp?.()
+  }
+
+  const closeIcon = (
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+      <path
+        fill="currentColor"
+        d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+      />
+    </svg>
+  )
+
   const formBody = (
     <form className="mdc-login-form" onSubmit={handleSubmit}>
       {dismissible && !isPage ? (
@@ -218,12 +231,7 @@ export function LoginDialog({
           disabled={formBusy}
           aria-label="로그인 창 닫기"
         >
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-            <path
-              fill="currentColor"
-              d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-            />
-          </svg>
+          {closeIcon}
         </button>
       ) : null}
 
@@ -350,6 +358,17 @@ export function LoginDialog({
         data-season={season}
         aria-labelledby="login-dialog-title"
       >
+        <button
+          type="button"
+          className="mdc-login-quit"
+          onClick={quitApp}
+          onMouseDown={(event) => event.stopPropagation()}
+          disabled={formBusy}
+          aria-label="프로그램 종료"
+          title="프로그램 종료"
+        >
+          {closeIcon}
+        </button>
         <div className="mdc-login-page-atmosphere" aria-hidden>
           <div className="mdc-login-page-orb mdc-login-page-orb--a" />
           <div className="mdc-login-page-orb mdc-login-page-orb--b" />

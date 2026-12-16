@@ -545,6 +545,9 @@ export function installBrowserNeoCalendar(): void {
         })
       }
     },
+    quitApp: async () => {
+      /* Browser tab — no desktop process to quit. */
+    },
 
     getSettings: async () => {
       const store = await http<CalendarStoreSnapshot>('GET', '/api/store')

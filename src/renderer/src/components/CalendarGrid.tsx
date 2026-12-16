@@ -2312,9 +2312,26 @@ export function CalendarGrid({
       Boolean(user) || (isBrowserNeoCalendarHost() && hasBrowserAuthToken())
     if (authenticated) {
       try {
+        // Leave WorkerW before logout so the login wall can take password IME.
+        if (modeEmbeddedRef.current.mode === 'desktop' && window.neoCalendar?.enterWindow) {
+          try {
+            const status = await window.neoCalendar.enterWindow()
+            onModeChange(status.mode)
+          } catch {
+            /* main logout path also forces enterWindow */
+          }
+        }
         await window.neoCalendar.logout()
         onUserChange(null)
         setSettingsOpen(false)
+        if (modeEmbeddedRef.current.mode === 'desktop' && window.neoCalendar?.enterWindow) {
+          try {
+            const status = await window.neoCalendar.enterWindow()
+            onModeChange(status.mode)
+          } catch {
+            /* login wall still opens via guest UX */
+          }
+        }
         await refresh()
       } catch (error) {
         await alert(error instanceof Error ? error.message : '로그아웃에 실패했습니다.')
