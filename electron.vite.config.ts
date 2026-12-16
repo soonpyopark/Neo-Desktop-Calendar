@@ -86,7 +86,8 @@ export default defineConfig({
     build: {
       rollupOptions: {
         input: {
-          index: resolve('src/preload/index.ts')
+          index: resolve('src/preload/index.ts'),
+          screenColorPickerPreload: resolve('src/preload/screenColorPickerPreload.ts')
         }
       }
     },

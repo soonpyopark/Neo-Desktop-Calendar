@@ -35,10 +35,10 @@ function supportsEyeDropper(): boolean {
   return typeof window !== 'undefined' && 'EyeDropper' in window
 }
 
-async function pickScreenColor(): Promise<string | null> {
+async function pickViaEyeDropper(): Promise<string | null> {
   if (!supportsEyeDropper()) return null
   try {
-    // Chromium EyeDropper samples the full desktop — not just this BrowserWindow.
+    // Windows Electron confines EyeDropper to the BrowserWindow; prefer native picker.
     const EyeDropperCtor = (
       window as unknown as Window & {
         EyeDropper: new () => { open: () => Promise<EyeDropperResult> }
@@ -50,6 +50,22 @@ async function pickScreenColor(): Promise<string | null> {
   } catch {
     return null
   }
+}
+
+async function pickScreenColor(): Promise<string | null> {
+  const nativePick = window.neoCalendar?.pickScreenColor
+  if (typeof nativePick === 'function') {
+    try {
+      const hex = await nativePick()
+      const normalized = String(hex ?? '').trim().toLowerCase()
+      if (/^#[0-9a-f]{6}$/.test(normalized)) return normalized
+      // null = cancelled; empty/invalid falls through to EyeDropper only when native missing.
+      if (hex === null) return null
+    } catch {
+      /* fall through */
+    }
+  }
+  return pickViaEyeDropper()
 }
 
 function EyeDropperIcon(): ReactElement {
@@ -105,7 +121,8 @@ export function SkinSettingsFields({
   const customized = isSkinCustomized(normalized)
   const presets = skinPresetsFor(effective)
   const activePresetId = matchSkinPreset(normalized, effective)
-  const canEyeDrop = supportsEyeDropper()
+  const canEyeDrop =
+    typeof window.neoCalendar?.pickScreenColor === 'function' || supportsEyeDropper()
 
   const handlePreset = (presetId: string): void => {
     persist(applySkinPreset(normalized, effective, presetId))
@@ -122,7 +139,9 @@ export function SkinSettingsFields({
       <p className="mb-4 text-sm text-gcal-muted">
         지금 화면의 {schemeLabel(effective)} 기본 스킨을 쓰거나, 아래에서 색을 직접 바꿀 수 있어요. 라이트와 다크는
         따로 저장됩니다.
-        {canEyeDrop ? ' 스포이드는 설정 창 밖 화면 색도 집을 수 있어요.' : null}
+        {canEyeDrop
+          ? ' 스포이드는 화면 전체(다른 창·바탕화면)에서 색을 집을 수 있어요.'
+          : null}
       </p>
       <div className="skin-preset-grid" role="listbox" aria-label={`${schemeLabel(effective)} 스킨 프리셋`}>
         {presets.map((preset) => {

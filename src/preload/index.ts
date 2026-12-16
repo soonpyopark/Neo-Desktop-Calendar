@@ -440,6 +440,8 @@ const api: NeoCalendarApi = {
     ipcRenderer.invoke('calendar:export', input) as ReturnType<NeoCalendarApi['exportCalendar']>,
   getDataRoot: () => ipcRenderer.invoke('calendar:get-data-root') as Promise<string>,
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url) as Promise<void>,
+  pickScreenColor: () =>
+    ipcRenderer.invoke('screen:pick-color') as Promise<string | null>,
   checkForUpdates: () =>
     ipcRenderer.invoke('check-for-updates') as ReturnType<NeoCalendarApi['checkForUpdates']>
 }

@@ -661,7 +661,7 @@ export function HeaderToolbarMoreMenu(props: HeaderToolbarMoreMenuProps): ReactE
                     ? canEdit
                       ? '일정 글자 크기·자간·장평을 기본값으로 초기화'
                       : LOGIN_REQUIRED_TITLE
-                    : '달력 크기와 일정 글자 크기·자간·장평을 기본값으로 초기화'
+                    : '달력 창 크기를 기본값으로 초기화'
                 }
                 onClick={() => {
                   if (modeBusy || !canResetAppearance) return
@@ -671,7 +671,7 @@ export function HeaderToolbarMoreMenu(props: HeaderToolbarMoreMenuProps): ReactE
                 <span className={iconBtn}>
                   <ResetWindowSizeIcon />
                 </span>
-                <span>{isBrowserHost ? '글자 모양 초기화' : '크기 초기화(창 + 글자)'}</span>
+                <span>{isBrowserHost ? '글자 모양 초기화' : '크기 초기화(창)'}</span>
               </InteractionUI>
             ) : null}
           </div>

@@ -37,6 +37,7 @@ import {
   PeriodToolbarClickBridge,
   type ClickForwardClientZone
 } from './periodToolbarClickBridge'
+import { registerScreenColorPickerIpc } from './screenColorPicker'
 import { getEnvValue, loadDotEnv, resolveAdminCredentials } from './dotEnv'
 import {
   exportBackupZip,
@@ -1765,6 +1766,7 @@ if (!gotSingleInstanceLock) {
 
 function bootApp(): void {
   loadDotEnv()
+  registerScreenColorPickerIpc()
   calendarStore = new CalendarStore()
   attachmentService = new EventAttachmentService(calendarStore)
   // 공휴일 키는 빌드 시점(npm run seed:holidays) 전용 — 설정에는 심지 않고, 예전에 심긴 키는 지운다.

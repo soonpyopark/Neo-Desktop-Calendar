@@ -648,6 +648,12 @@ export type NeoCalendarApi = {
   getDataRoot: () => Promise<string>
   /** Open http(s) URL in the system browser. */
   openExternal: (url: string) => Promise<void>
+  /**
+   * Full-desktop color eyedropper (Electron only).
+   * Not limited to the calling BrowserWindow — samples the display under the cursor.
+   * Returns `#rrggbb` or null if cancelled / unavailable.
+   */
+  pickScreenColor?: () => Promise<string | null>
   /** GitHub Releases latest와 버전·(이 OS) 빌드 스탬프를 비교. */
   checkForUpdates: () => Promise<UpdateCheckResult>
 }
