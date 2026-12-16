@@ -294,6 +294,7 @@ export function HeaderToolbarMoreMenu(props: HeaderToolbarMoreMenuProps): ReactE
                 !canEdit && LOGIN_MUTED_CLASS
               )}
               captureOnHover={captureOnHover}
+              data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.toggleCompletedShowCheckMark}
               aria-checked={completedShowCheckMark}
               title={
                 !canEdit
@@ -328,6 +329,7 @@ export function HeaderToolbarMoreMenu(props: HeaderToolbarMoreMenuProps): ReactE
                 !canEdit && LOGIN_MUTED_CLASS
               )}
               captureOnHover={captureOnHover}
+              data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.toggleCompletedShowStrikethrough}
               aria-checked={completedShowStrikethrough}
               title={
                 !canEdit
