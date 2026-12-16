@@ -92,7 +92,6 @@ export class QuickEditWindowManager {
       this.quickEditWindow = null
       this.pendingInit = null
       this.pendingAnchorScreen = null
-      this.stopOutsideListener()
       return
     }
     this.quickEditWindow.close()

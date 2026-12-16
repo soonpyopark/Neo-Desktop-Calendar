@@ -40,7 +40,9 @@ async function pickScreenColor(): Promise<string | null> {
   try {
     // Chromium EyeDropper samples the full desktop — not just this BrowserWindow.
     const EyeDropperCtor = (
-      window as Window & { EyeDropper: new () => { open: () => Promise<EyeDropperResult> } }
+      window as unknown as Window & {
+        EyeDropper: new () => { open: () => Promise<EyeDropperResult> }
+      }
     ).EyeDropper
     const result = await new EyeDropperCtor().open()
     const hex = String(result?.sRGBHex ?? '').trim().toLowerCase()

@@ -741,7 +741,6 @@ export class PanelWindowManager {
     const forceTopLevel =
       init.kind === 'recurrenceScope'
       || init.kind === 'exportOptions'
-      || init.kind === 'login'
       || init.kind === 'eventResourceList'
       || init.kind === 'attachmentViewer'
       || init.kind === 'headerTitleEditor'
