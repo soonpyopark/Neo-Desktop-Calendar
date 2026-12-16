@@ -40,6 +40,8 @@ const PORTAL_FLYOUT_SELECTOR = [
   '.quick-edit-calendar-flyout',
   '.day-quick-edit-palette-flyout',
   '.day-quick-edit-highlight-flyout',
+  '.day-quick-edit-event-highlight-flyout',
+  '.day-quick-edit-underline-flyout',
   '.emoji-picker-panel',
   '.event-link-flyout',
   '.event-editor-resource-flyout',
@@ -50,7 +52,8 @@ const PORTAL_FLYOUT_SELECTOR = [
   '.header-title-editor-backdrop',
   '.header-title-editor-inline-wrap',
   '.header-title-editor-panel',
-  '.event-copy-date-flyout'
+  '.event-copy-date-flyout',
+  '.header-toolbar-more-menu'
 ].join(', ')
 
 function isPortalFlyoutTarget(target: EventTarget | null): boolean {

@@ -138,7 +138,6 @@ export function QuickEditWindowApp(): ReactElement | null {
     setEventRange(init.dateKey, init.dateKey)
   }, [init?.dateKey, setEventRange])
 
-  const dayHighlights = store.settings.dayHighlights ?? {}
   const eventsHidden = init?.eventsHidden ?? false
   const viewMode = init?.viewMode ?? 'month'
   const anchorRect = init?.anchor
@@ -434,7 +433,6 @@ export function QuickEditWindowApp(): ReactElement | null {
         events={eventsHidden ? [] : visibleEvents}
         calendars={store.calendars}
         tags={store.tags}
-        dayHighlight={dayHighlights[init.dateKey] ?? null}
         anchorRect={anchorRect}
         canEdit={canEdit}
         expandBody={viewMode === 'month'}
@@ -444,6 +442,10 @@ export function QuickEditWindowApp(): ReactElement | null {
           store.settings.viewOptions.eventLetterSpacing
         )}
         eventLetterWidth={normalizeEventLetterWidth(store.settings.viewOptions.eventLetterWidth)}
+        completedShowCheckMark={store.settings.viewOptions.completedShowCheckMark !== false}
+        completedShowStrikethrough={
+          store.settings.viewOptions.completedShowStrikethrough !== false
+        }
         onReorderEvents={handleReorderEvents}
         onClose={handleClose}
         onDismissEventDetail={() => {
@@ -467,12 +469,6 @@ export function QuickEditWindowApp(): ReactElement | null {
         onDeleteEvent={(event) => {
           void handleQuickEditDeleteEvent(event)
         }}
-        onDayHighlightChange={(color) => {
-          const next = { ...dayHighlights }
-          if (!color) delete next[init.dateKey]
-          else next[init.dateKey] = color
-          void patchStoreSettings({ dayHighlights: next })
-        }}
         onEventCalendarChange={(event, calendarId) => {
           void handleQuickEditEventPatch(event, { calendarId }, '캘린더를 변경하지 못했습니다.')
         }}
@@ -485,6 +481,16 @@ export function QuickEditWindowApp(): ReactElement | null {
         }}
         onEventMarkerShapeChange={(event, markerShape) => {
           void handleQuickEditEventPatch(event, { markerShape }, '표시 도형을 변경하지 못했습니다.')
+        }}
+        onEventHighlightChange={(event, color) => {
+          void handleQuickEditEventPatch(event, { color }, '일정 강조를 변경하지 못했습니다.')
+        }}
+        onEventUnderlineChange={(event, color) => {
+          void handleQuickEditEventPatch(
+            event,
+            { underlineColor: color },
+            '일정 밑줄을 변경하지 못했습니다.'
+          )
         }}
         onEventLinkChange={(event, links: EventLink[]) => {
           const normalized = normalizeEventLinksArray(links)

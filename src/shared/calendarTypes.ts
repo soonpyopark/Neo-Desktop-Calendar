@@ -51,7 +51,10 @@ export type CalendarEvent = {
   repeatUntil?: string | null
   repeatCount?: number | null
   exdates?: string[]
+  /** Optional event highlight — paints the month event bar when set. */
   color?: string | null
+  /** Optional underline under the month event bar (quick-edit 강조 → 밑줄). */
+  underlineColor?: string | null
   guests?: string[]
   completed?: boolean
   markerShape?: string | null
@@ -192,6 +195,10 @@ export type SurfaceViewOptions = {
   skin: CalendarSkin
   eventsHidden: boolean
   completedHidden: boolean
+  /** Completed events: replace the leading mark with a check icon. */
+  completedShowCheckMark: boolean
+  /** Completed events: draw a strikethrough on the title. */
+  completedShowStrikethrough: boolean
 }
 
 export type ViewOptions = SurfaceViewOptions & {
@@ -242,7 +249,7 @@ export type StoreSettings = {
   }
   dayColors: Record<string, string>
   dayColorsByLoginId?: Record<string, Record<string, string>>
-  /** 형광펜 — highlighter color behind the date number, keyed by dateKey. */
+  /** 형광펜 — star beside the lunar label, keyed by dateKey. */
   dayHighlights?: Record<string, string>
   dayHighlightsByLoginId?: Record<string, Record<string, string>>
   hiddenCalendarIdsByLoginId?: Record<string, string[]>

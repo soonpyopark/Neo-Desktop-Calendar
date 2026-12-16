@@ -454,15 +454,6 @@ export function SearchPanel({
     <div
       className={isFloating ? 'h-full w-full' : 'interaction-ui fixed inset-0 z-[55]'}
       role="presentation"
-      // Close only when the press starts on the dimmed backdrop. onClick would also
-      // fire after a text-selection drag that began in the query input and ended outside.
-      onMouseDown={
-        isFloating
-          ? undefined
-          : (event) => {
-              if (event.target === event.currentTarget) onClose()
-            }
-      }
     >
       <div
         className={
@@ -530,10 +521,17 @@ export function SearchPanel({
             ) : null}
             <button
               type="button"
-              className="inline-flex h-9 shrink-0 items-center justify-center rounded-full px-3 text-sm font-medium leading-none text-gcal-blue transition-colors hover:bg-gcal-blue-soft"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-gcal-muted transition-colors hover:bg-gcal-surface-2 hover:text-gcal-heading"
               onClick={onClose}
+              aria-label="닫기"
+              title="닫기"
             >
-              닫기
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+                />
+              </svg>
             </button>
           </div>
 

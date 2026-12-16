@@ -1,8 +1,8 @@
 /** Base event lane sizing at density 1 — row height + density decide visible count. */
 export const EVENT_LAYOUT = {
   laneHeight: 18,
-  laneGap: 2,
-  dayEventGap: 1,
+  laneGap: 1,
+  dayEventGap: 2,
   moreOffset: 2,
   cellPaddingY: 6,
   dayNumberHeight: 22

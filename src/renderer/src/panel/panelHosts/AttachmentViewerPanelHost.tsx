@@ -68,10 +68,17 @@ export function AttachmentViewerPanelHost({ init }: { init: Init }): ReactElemen
         {failed ? '이미지를 열 수 없습니다.' : '불러오는 중…'}
         <button
           type="button"
-          className="ml-3 rounded-full px-2.5 py-1 text-gcal-blue hover:bg-gcal-blue-soft"
+          className="ml-3 inline-flex h-9 w-9 items-center justify-center rounded-full text-gcal-muted transition-colors hover:bg-gcal-surface-2 hover:text-gcal-heading"
           onClick={closePanel}
+          aria-label="닫기"
+          title="닫기"
         >
-          닫기
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+            />
+          </svg>
         </button>
       </div>
     )

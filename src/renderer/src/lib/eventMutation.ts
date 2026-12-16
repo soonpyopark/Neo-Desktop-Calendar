@@ -38,6 +38,7 @@ export function eventToMutationPayload(event: CalendarEvent): EventInput {
     repeatCount: event.repeatCount ?? null,
     exdates: Array.isArray(event.exdates) ? event.exdates : [],
     color: event.color ?? null,
+    underlineColor: event.underlineColor ?? null,
     guests: Array.isArray(event.guests) ? event.guests : [],
     completed: Boolean(event.completed),
     markerShape: event.markerShape ?? null,

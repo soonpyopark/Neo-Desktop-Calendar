@@ -29,6 +29,38 @@ function schemeLabel(scheme: 'light' | 'dark'): string {
   return scheme === 'dark' ? '다크' : '라이트'
 }
 
+type EyeDropperResult = { sRGBHex: string }
+
+function supportsEyeDropper(): boolean {
+  return typeof window !== 'undefined' && 'EyeDropper' in window
+}
+
+async function pickScreenColor(): Promise<string | null> {
+  if (!supportsEyeDropper()) return null
+  try {
+    // Chromium EyeDropper samples the full desktop — not just this BrowserWindow.
+    const EyeDropperCtor = (
+      window as Window & { EyeDropper: new () => { open: () => Promise<EyeDropperResult> } }
+    ).EyeDropper
+    const result = await new EyeDropperCtor().open()
+    const hex = String(result?.sRGBHex ?? '').trim().toLowerCase()
+    return /^#[0-9a-f]{6}$/.test(hex) ? hex : null
+  } catch {
+    return null
+  }
+}
+
+function EyeDropperIcon(): ReactElement {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+      <path
+        fill="currentColor"
+        d="M20.71 5.63l-2.34-2.34a1 1 0 0 0-1.41 0l-3.12 3.12-1.23-1.21-1.42 1.42 1.21 1.23-6.89 6.88c-.39.39-.39 1.02 0 1.41l2.34 2.34c.2.2.45.29.71.29s.51-.1.7-.29l6.89-6.88 1.23 1.21 1.42-1.42-1.21-1.23 3.12-3.12a1 1 0 0 0 0-1.41zM7.29 17.71 5.7 16.12l6.17-6.17 1.59 1.59-6.17 6.17z"
+      />
+    </svg>
+  )
+}
+
 export function SkinSettingsFields({
   skin,
   colorScheme,
@@ -71,9 +103,15 @@ export function SkinSettingsFields({
   const customized = isSkinCustomized(normalized)
   const presets = skinPresetsFor(effective)
   const activePresetId = matchSkinPreset(normalized, effective)
+  const canEyeDrop = supportsEyeDropper()
 
   const handlePreset = (presetId: string): void => {
     persist(applySkinPreset(normalized, effective, presetId))
+  }
+
+  const handleEyeDrop = async (key: SkinTokenKey): Promise<void> => {
+    const hex = await pickScreenColor()
+    if (hex) handleToken(key, hex)
   }
 
   return (
@@ -82,6 +120,7 @@ export function SkinSettingsFields({
       <p className="mb-4 text-sm text-gcal-muted">
         지금 화면의 {schemeLabel(effective)} 기본 스킨을 쓰거나, 아래에서 색을 직접 바꿀 수 있어요. 라이트와 다크는
         따로 저장됩니다.
+        {canEyeDrop ? ' 스포이드는 설정 창 밖 화면 색도 집을 수 있어요.' : null}
       </p>
       <div className="skin-preset-grid" role="listbox" aria-label={`${schemeLabel(effective)} 스킨 프리셋`}>
         {presets.map((preset) => {
@@ -137,6 +176,17 @@ export function SkinSettingsFields({
                 aria-label={SKIN_TOKEN_LABELS[key]}
                 onChange={(event) => handleToken(key, event.target.value)}
               />
+              {canEyeDrop ? (
+                <button
+                  type="button"
+                  className="skin-token-eyedropper"
+                  title="화면에서 색 집기"
+                  aria-label={`${SKIN_TOKEN_LABELS[key]} 스포이드`}
+                  onClick={() => void handleEyeDrop(key)}
+                >
+                  <EyeDropperIcon />
+                </button>
+              ) : null}
               <span className="skin-token-hex">{value}</span>
               <button
                 type="button"

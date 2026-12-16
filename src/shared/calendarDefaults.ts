@@ -126,7 +126,9 @@ export function createDefaultSettings(): StoreSettings {
       skin: { light: {}, dark: {} },
       runAtStartup: true,
       eventsHidden: false,
-      completedHidden: false
+      completedHidden: false,
+      completedShowCheckMark: true,
+      completedShowStrikethrough: true
     },
     holidaysKr: {
       serviceKey: '',

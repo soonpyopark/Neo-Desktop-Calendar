@@ -871,7 +871,6 @@ export function DayListPreviewPanel({
     <div
       className={isFloating ? 'h-full w-full' : 'interaction-ui fixed inset-0 z-[55]'}
       role="presentation"
-      onClick={isFloating ? undefined : onClose}
     >
       <div
         className={

@@ -28,7 +28,8 @@ import { getEventLinks, normalizeEventLinksArray } from '../lib/eventLinks'
 import { normalizeTagIds } from '../../../shared/mdcExport/eventTags.js'
 import { insertTextAtCursor } from '../lib/insertAtCursor'
 import { toDateKey } from '../lib/calendarUtils'
-import { formatDayHeaderTitle } from '../lib/dayHeaderFormat'
+import { getCalendarTheme } from '../lib/colors'
+import { formatDayHeaderTitle, getDayHeaderTitleParts } from '../lib/dayHeaderFormat'
 import { setClickThroughEnabled, setIgnoreMouseEvents } from '../lib/mouseBridge'
 import { clampFixedPosition, clampRectToViewport } from '../lib/popoverPosition'
 import { HOLIDAYS_KR_CALENDAR_ID, PRIMARY_CALENDAR_ID } from '../../../shared/calendarDefaults'
@@ -105,8 +106,6 @@ export type DayQuickEditPopoverProps = {
   events: CalendarEvent[]
   calendars: CalendarRecord[]
   tags: TagRecord[]
-  /** Star + underline color for the date number. */
-  dayHighlight?: string | null
   anchorRect: AnchorRect | null
   canEdit?: boolean
   /** Pre-select a row (e.g. opened from an event bar). */
@@ -121,11 +120,18 @@ export type DayQuickEditPopoverProps = {
   eventLetterSpacing?: number
   /** Event-title scaleX (narrow/wide A toolbar). */
   eventLetterWidth?: number
+  /** Completed events: replace leading mark with a check icon. */
+  completedShowCheckMark?: boolean
+  /** Completed events: strikethrough on the title. */
+  completedShowStrikethrough?: boolean
   onClose: () => void
   onCreate: (title: string, calendarId: string, tagIds?: string[], links?: EventLink[]) => void
   onToggleCompleted: (event: CalendarEvent, completed: boolean) => void
   onRemove?: (id: string) => void
-  onDayHighlightChange?: (color: string | null) => void
+  /** Per-event highlighter — paints the month event bar + day-cell star (`event.color`). */
+  onEventHighlightChange?: (event: CalendarEvent, color: string | null) => void
+  /** Underline under the month event bar (`event.underlineColor`). */
+  onEventUnderlineChange?: (event: CalendarEvent, color: string | null) => void
   onEventCalendarChange?: (event: CalendarEvent, calendarId: string) => void
   onEventTagChange?: (event: CalendarEvent, tagIds: string[]) => void
   onEventMarkerShapeChange?: (event: CalendarEvent, shapeId: string) => void
@@ -275,7 +281,6 @@ export function DayQuickEditPopover({
   events,
   calendars,
   tags,
-  dayHighlight = null,
   anchorRect,
   canEdit = true,
   focusEvent = null,
@@ -284,10 +289,13 @@ export function DayQuickEditPopover({
   eventDensity = 1,
   eventLetterSpacing,
   eventLetterWidth,
+  completedShowCheckMark = true,
+  completedShowStrikethrough = true,
   onClose,
   onCreate,
   onToggleCompleted,
-  onDayHighlightChange,
+  onEventHighlightChange,
+  onEventUnderlineChange,
   onEventCalendarChange,
   onEventTagChange,
   onEventMarkerShapeChange,
@@ -315,7 +323,8 @@ export function DayQuickEditPopover({
   const copyTriggerRef = useRef<HTMLButtonElement>(null)
   const [highlightOpen, setHighlightOpen] = useState(false)
   const [highlightStyle, setHighlightStyle] = useState<CSSProperties | undefined>()
-  const [optimisticDayHighlight, setOptimisticDayHighlight] = useState<string | null>(dayHighlight)
+  const [underlineOpen, setUnderlineOpen] = useState(false)
+  const [underlineStyle, setUnderlineStyle] = useState<CSSProperties | undefined>()
   const [saving, setSaving] = useState(false)
   const [deletingEvent, setDeletingEvent] = useState(false)
   const [orderOverride, setOrderOverride] = useState<string[] | null>(null)
@@ -324,6 +333,8 @@ export function DayQuickEditPopover({
   const inputRef = useRef<HTMLInputElement>(null)
   const highlightTriggerRef = useRef<HTMLButtonElement>(null)
   const highlightFlyoutRef = useRef<HTMLDivElement>(null)
+  const underlineTriggerRef = useRef<HTMLButtonElement>(null)
+  const underlineFlyoutRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
   /** Suppress the synthetic click that follows dragend / dblclick. */
   const suppressEventClickRef = useRef(false)
@@ -344,14 +355,6 @@ export function DayQuickEditPopover({
       }) as CSSProperties,
     [eventDensity, eventLetterSpacing, eventLetterWidth]
   )
-
-  // Reopening the panel on another day must not keep the previous day's swatches.
-  const optimisticDayKeyRef = useRef(dateKey)
-  useEffect(() => {
-    if (optimisticDayKeyRef.current === dateKey) return
-    optimisticDayKeyRef.current = dateKey
-    setOptimisticDayHighlight(dayHighlight)
-  }, [dateKey, dayHighlight])
 
   const [style, setStyle] = useState<CSSProperties | undefined>(() =>
     buildQuickEditStyle(anchorRect, styleOptions)
@@ -504,8 +507,28 @@ export function DayQuickEditPopover({
     })()
   }
 
-  const displayDayHighlight = optimisticDayHighlight
-
+  const headerTitleParts = useMemo(() => getDayHeaderTitleParts(date), [date])
+  const displayEventHighlight = selectedEvent?.color?.trim() || null
+  const displayEventUnderline = selectedEvent?.underlineColor?.trim() || null
+  const canEditEventStyles =
+    Boolean(selectedEvent)
+    && selectedEvent?.calendarId !== HOLIDAYS_KR_CALENDAR_ID
+    && canEdit
+  const canEditEventHighlight = canEditEventStyles && Boolean(onEventHighlightChange)
+  const canEditEventUnderline = canEditEventStyles && Boolean(onEventUnderlineChange)
+  const headerHighlightColors = useMemo(() => {
+    const seen = new Set<string>()
+    const colors: string[] = []
+    for (const item of dayEvents) {
+      const color = item.color?.trim()
+      if (!color) continue
+      const id = getSeriesId(item) || item.id
+      if (seen.has(id)) continue
+      seen.add(id)
+      colors.push(color)
+    }
+    return colors
+  }, [dayEvents])
   const activeCalendarId =
     selectedEvent && selectedEvent.calendarId !== HOLIDAYS_KR_CALENDAR_ID
       ? selectedEvent.calendarId
@@ -617,6 +640,8 @@ export function DayQuickEditPopover({
       || live.title !== selectedEvent.title
       || (live.tagIds ?? []).join('\0') !== (selectedEvent.tagIds ?? []).join('\0')
       || live.markerShape !== selectedEvent.markerShape
+      || (live.color ?? null) !== (selectedEvent.color ?? null)
+      || (live.underlineColor ?? null) !== (selectedEvent.underlineColor ?? null)
       || JSON.stringify(live.links ?? []) !== JSON.stringify(selectedEvent.links ?? [])
     ) {
       setSelectedEvent(live)
@@ -633,11 +658,15 @@ export function DayQuickEditPopover({
         setHighlightOpen(false)
         return
       }
+      if (underlineOpen) {
+        setUnderlineOpen(false)
+        return
+      }
       onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose, highlightOpen])
+  }, [onClose, highlightOpen, underlineOpen])
 
   useEffect(() => {
     const onPointerDown = (event: PointerEvent): void => {
@@ -646,6 +675,7 @@ export function DayQuickEditPopover({
       // Keep open while interacting with the panel or its portaled flyouts.
       if (target.closest('.day-quick-edit')) return
       if (target.closest('.day-quick-edit-highlight-flyout')) return
+      if (target.closest('.day-quick-edit-underline-flyout')) return
       if (target.closest('.quick-edit-calendar-flyout')) return
       if (target.closest('.quick-edit-tag-root')) return
       if (target.closest('.marker-shape-flyout-panel')) return
@@ -668,22 +698,31 @@ export function DayQuickEditPopover({
     return () => document.removeEventListener('pointerdown', onPointerDown, true)
   }, [onClose])
 
-  // Highlight palette closes when the click is outside the flyout
-  // (including clicks inside the quick-edit panel itself).
+  // Color flyouts close when the click is outside (including inside the QE panel).
   useEffect(() => {
-    if (!highlightOpen) return undefined
+    if (!highlightOpen && !underlineOpen) return undefined
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target
       if (!(target instanceof Element)) return
-      const inHighlight =
-        Boolean(target.closest('.day-quick-edit-highlight-flyout'))
-        || Boolean(target.closest('.custom-color-panel'))
-        || Boolean(highlightTriggerRef.current?.contains(target))
-      if (!inHighlight) setHighlightOpen(false)
+      const inCustom = Boolean(target.closest('.custom-color-panel'))
+      if (highlightOpen) {
+        const inHighlight =
+          Boolean(target.closest('.day-quick-edit-highlight-flyout'))
+          || inCustom
+          || Boolean(highlightTriggerRef.current?.contains(target))
+        if (!inHighlight) setHighlightOpen(false)
+      }
+      if (underlineOpen) {
+        const inUnderline =
+          Boolean(target.closest('.day-quick-edit-underline-flyout'))
+          || inCustom
+          || Boolean(underlineTriggerRef.current?.contains(target))
+        if (!inUnderline) setUnderlineOpen(false)
+      }
     }
     document.addEventListener('pointerdown', onPointerDown, true)
     return () => document.removeEventListener('pointerdown', onPointerDown, true)
-  }, [highlightOpen])
+  }, [highlightOpen, underlineOpen])
 
   useEffect(() => {
     if (!highlightOpen) {
@@ -692,13 +731,43 @@ export function DayQuickEditPopover({
     }
     const place = (): void => {
       setHighlightStyle(
-        buildFooterFlyoutStyle(highlightTriggerRef.current, highlightFlyoutRef.current, SWATCH_FLYOUT_FALLBACK)
+        buildFooterFlyoutStyle(
+          highlightTriggerRef.current,
+          highlightFlyoutRef.current,
+          SWATCH_FLYOUT_FALLBACK
+        )
       )
     }
     place()
     window.addEventListener('resize', place)
     return () => window.removeEventListener('resize', place)
   }, [highlightOpen])
+
+  useEffect(() => {
+    if (!underlineOpen) {
+      setUnderlineStyle(undefined)
+      return
+    }
+    const place = (): void => {
+      setUnderlineStyle(
+        buildFooterFlyoutStyle(
+          underlineTriggerRef.current,
+          underlineFlyoutRef.current,
+          SWATCH_FLYOUT_FALLBACK
+        )
+      )
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [underlineOpen])
+
+  useEffect(() => {
+    if (!selectedEvent) {
+      setHighlightOpen(false)
+      setUnderlineOpen(false)
+    }
+  }, [selectedEvent])
 
   const submitTitle = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
@@ -758,7 +827,6 @@ export function DayQuickEditPopover({
         <div
           className="day-quick-edit-backdrop interaction-ui"
           role="presentation"
-          onClick={onClose}
           onMouseEnter={() => setIgnoreMouseEvents(false)}
           onMouseLeave={() => setIgnoreMouseEvents(true, { forwardToOverlay: true })}
         />
@@ -781,7 +849,33 @@ export function DayQuickEditPopover({
         }}
       >
         <header className="day-quick-edit-header">
-          <h2 className="day-quick-edit-title">{formatDayHeaderTitle(date)}</h2>
+          <h2 className="day-quick-edit-title">
+            <span>{headerTitleParts.solar}</span>
+            {headerTitleParts.lunarLabel ? (
+              <span className="day-quick-edit-title-lunar">
+                {' '}
+                (음 {headerTitleParts.lunarLabel})
+              </span>
+            ) : null}
+            {headerHighlightColors.length > 0 ? (
+              <span className="day-quick-edit-title-stars" aria-hidden>
+                {headerHighlightColors.map((color, index) => (
+                  <svg
+                    key={`${color}-${index}`}
+                    className="day-highlight-star"
+                    viewBox="0 0 24 24"
+                    focusable="false"
+                    style={{ color }}
+                  >
+                    <path
+                      d="M12 2.6l2.7 5.48 6.05.88-4.38 4.27 1.03 6.02L12 16.4l-5.4 2.85 1.03-6.02-4.38-4.27 6.05-.88L12 2.6z"
+                      fill="currentColor"
+                    />
+                  </svg>
+                ))}
+              </span>
+            ) : null}
+          </h2>
           <button type="button" className="day-quick-edit-close" onClick={onClose} aria-label="닫기">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
               <path
@@ -884,7 +978,13 @@ export function DayQuickEditPopover({
                 const canDrag = canEdit && Boolean(onReorderEvents) && !isHoliday
                 const completed = Boolean(item.completed)
                 const cal = calendars.find((c) => c.id === item.calendarId)
-                const accent = completed ? '#9aa0a6' : (item.color ?? cal?.color ?? '#f6bf26')
+                const eventHighlight = item.color?.trim() || null
+                const eventUnderline = item.underlineColor?.trim() || null
+                const accent =
+                  completed && !eventHighlight
+                    ? '#9aa0a6'
+                    : eventHighlight || cal?.color || '#f6bf26'
+                const barTheme = eventHighlight ? getCalendarTheme(eventHighlight) : null
                 const seriesId = getSeriesId(item) || item.id
                 const selectedId = selectedEvent
                   ? getSeriesId(selectedEvent) || selectedEvent.id
@@ -906,8 +1006,23 @@ export function DayQuickEditPopover({
                   >
                     <div
                       className={`day-quick-edit-row${completed ? ' is-completed' : ''}${
-                        isSelected ? ' is-selected' : ''
-                      }${canDrag ? ' is-draggable' : ''}`}
+                        completed && completedShowStrikethrough ? ' is-completed-strike' : ''
+                      }${isSelected ? ' is-selected' : ''}${canDrag ? ' is-draggable' : ''}${
+                        eventHighlight ? ' has-event-highlight' : ''
+                      }${eventUnderline ? ' has-event-underline' : ''}`}
+                      style={
+                        {
+                          ...(barTheme
+                            ? {
+                                backgroundColor: barTheme.bg,
+                                ...(completed ? null : { color: barTheme.text })
+                              }
+                            : null),
+                          ...(eventUnderline
+                            ? { '--event-underline': eventUnderline }
+                            : null)
+                        } as CSSProperties
+                      }
                       role="option"
                       aria-selected={isSelected}
                       tabIndex={0}
@@ -998,6 +1113,7 @@ export function DayQuickEditPopover({
                           variant="dot"
                           className="shrink-0"
                           title={cal?.name}
+                          completedCheck={Boolean(completed && completedShowCheckMark)}
                         />
                       </span>
                       <span className="day-quick-edit-item-main">
@@ -1022,33 +1138,80 @@ export function DayQuickEditPopover({
 
         <footer className="day-quick-edit-footer">
           <div className="day-quick-edit-footer-left">
-            {onDayHighlightChange ? (
+            {onEventHighlightChange ? (
               <button
                 ref={highlightTriggerRef}
                 type="button"
                 className={`day-quick-edit-highlight-trigger${
-                  displayDayHighlight ? ' has-highlight' : ''
+                  displayEventHighlight ? ' has-highlight' : ''
                 }`}
-                title="날짜 강조"
-                aria-label="날짜 강조"
+                title={
+                  selectedEvent
+                    ? '일정 강조 — 일정 바 색 · 날짜 옆 별'
+                    : '일정을 선택한 뒤 강조할 수 있어요'
+                }
+                aria-label="일정 강조"
                 aria-expanded={highlightOpen}
-                disabled={!canEdit}
+                disabled={!canEditEventHighlight}
                 onClick={(e) => {
                   e.preventDefault()
                   e.stopPropagation()
+                  if (!canEditEventHighlight) return
+                  setUnderlineOpen(false)
                   setHighlightOpen((open) => !open)
                 }}
               >
+                <span className="day-quick-edit-highlight-icon" aria-hidden>
+                  <svg viewBox="0 0 24 24" width="18" height="18">
+                    <path
+                      d="M12 2.6l2.7 5.48 6.05.88-4.38 4.27 1.03 6.02L12 16.4l-5.4 2.85 1.03-6.02-4.38-4.27 6.05-.88L12 2.6z"
+                      fill={displayEventHighlight ?? 'currentColor'}
+                    />
+                  </svg>
+                </span>
+              </button>
+            ) : null}
+            {onEventUnderlineChange ? (
+              <button
+                ref={underlineTriggerRef}
+                type="button"
+                className={`day-quick-edit-underline-trigger${
+                  displayEventUnderline ? ' has-underline' : ''
+                }`}
+                style={
+                  displayEventUnderline
+                    ? ({ '--event-underline': displayEventUnderline } as CSSProperties)
+                    : undefined
+                }
+                title={
+                  selectedEvent
+                    ? '일정 밑줄 — 물결선'
+                    : '일정을 선택한 뒤 밑줄을 넣을 수 있어요'
+                }
+                aria-label="일정 밑줄"
+                aria-expanded={underlineOpen}
+                disabled={!canEditEventUnderline}
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  if (!canEditEventUnderline) return
+                  setHighlightOpen(false)
+                  setUnderlineOpen((open) => !open)
+                }}
+              >
                 <svg
-                  className="day-quick-edit-highlight-icon"
+                  className="day-quick-edit-underline-icon"
                   viewBox="0 0 24 24"
                   width="18"
                   height="18"
                   aria-hidden
                 >
                   <path
-                    d="M12 2.6l2.7 5.48 6.05.88-4.38 4.27 1.03 6.02L12 16.4l-5.4 2.85 1.03-6.02-4.38-4.27 6.05-.88L12 2.6z"
-                    fill={displayDayHighlight ?? 'currentColor'}
+                    d="M3 16c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 6 0"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
                   />
                 </svg>
               </button>
@@ -1263,7 +1426,7 @@ export function DayQuickEditPopover({
         }
       />
 
-      {highlightOpen && canEdit && onDayHighlightChange
+      {highlightOpen && canEditEventHighlight && selectedEvent && onEventHighlightChange
         ? createPortal(
             <InteractionUI
               ref={highlightFlyoutRef}
@@ -1274,12 +1437,33 @@ export function DayQuickEditPopover({
             >
               <DayHighlightPalette
                 compact
-                value={displayDayHighlight}
-                onChange={(color) => {
-                  setOptimisticDayHighlight(color)
-                  onDayHighlightChange(color)
-                }}
+                label="일정 강조"
+                clearLabel="일정 강조 지우기"
+                value={displayEventHighlight}
+                onChange={(color) => onEventHighlightChange(selectedEvent, color)}
                 onRequestClose={() => setHighlightOpen(false)}
+              />
+            </InteractionUI>,
+            document.body
+          )
+        : null}
+
+      {underlineOpen && canEditEventUnderline && selectedEvent && onEventUnderlineChange
+        ? createPortal(
+            <InteractionUI
+              ref={underlineFlyoutRef}
+              className="day-quick-edit-underline-flyout day-quick-edit-highlight-flyout"
+              style={underlineStyle ?? { position: 'fixed', visibility: 'hidden', zIndex: 80 }}
+              onClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <DayHighlightPalette
+                compact
+                label="일정 밑줄"
+                clearLabel="일정 밑줄 지우기"
+                value={displayEventUnderline}
+                onChange={(color) => onEventUnderlineChange(selectedEvent, color)}
+                onRequestClose={() => setUnderlineOpen(false)}
               />
             </InteractionUI>,
             document.body

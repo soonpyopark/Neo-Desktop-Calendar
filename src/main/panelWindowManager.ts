@@ -24,7 +24,6 @@ import type { QuickEditViewMode } from '../shared/quickEditLayout'
 import type { WallpaperBrowserWindow } from './wallpaper'
 
 const OUTSIDE_CLOSE_GRACE_MS = 350
-const OUTSIDE_CLOSE_COOLDOWN_MS = 400
 /** Year grid publishes hundreds of mini day zones; month/week stay well below this. */
 const EMBEDDED_YEAR_GRID_ZONE_MIN = 120
 
@@ -57,9 +56,9 @@ function winBounds(win: BrowserWindow): { x: number; y: number; width: number; h
 type PanelSlot = PanelKind
 
 /**
- * Panels that only the user dismisses (X / Esc). The day-list preview is a reading
- * surface: it stays put while links, attachments and editors are opened from it.
- * Settings stays open until the in-panel close button — no outside-click / soft closeAll.
+ * Panels that must not block WorkerW click-through the way a transient popover does,
+ * and that soft closeAll leaves alone. Outside-click never dismisses floating panels
+ * (X / Esc / opener toggle / exclusive open only) — see handleOutsideClick.
  */
 const EXPLICIT_CLOSE_ONLY_SLOTS = new Set<PanelSlot>(['dayListPreview', 'settings', 'login'])
 
@@ -123,7 +122,6 @@ export class PanelWindowManager {
   private lastMainWindow: WallpaperBrowserWindow | null = null
   private unsubscribeOutside: (() => void) | null = null
   private outsideBlockedUntil = 0
-  private lastOutsideCloseAt = 0
   /** A panel handed a link / attachment to another app — see {@link notePanelExternalOpen}. */
   private awaitingReturnFromExternalApp = false
 
@@ -302,16 +300,70 @@ export class PanelWindowManager {
       : null
   }
 
-  private beforeOpenSlot(slot: PanelSlot): void {
-    if (slot === 'eventEditor') {
-      // Close detail under the editor, but keep quickEdit so delete-cancel / editor X
-      // can return to the day list (desktop + window floating panels).
-      this.evictSlot('eventDetail')
-    }
-    if (slot === 'quickEdit') {
-      this.evictSlot('eventDetail')
+  /**
+   * Chrome / reading panels that should not stack with each other.
+   * Opening one closes the rest (and day-anchored overlays).
+   */
+  private static readonly EXCLUSIVE_CHROME_SLOTS: readonly PanelSlot[] = [
+    'search',
+    'settings',
+    'footerHelp',
+    'exportOptions',
+    'headerTitleEditor',
+    'dayListPreview'
+  ]
+
+  /** Nested overlays — keep their parent (quickEdit / editor / detail) open. */
+  private static readonly NESTED_OVERLAY_SLOTS = new Set<PanelSlot>([
+    'recurrenceScope',
+    'eventResourceList',
+    'attachmentViewer'
+  ])
+
+  private softDismissEventEditor(): void {
+    const editor = this.entriesBySlot.get('eventEditor')
+    if (!editor || !isWinAlive(editor.win)) return
+    this.blockOutsideClose(900)
+    try {
+      editor.win.webContents.send('panel-request-dismiss')
+    } catch {
       this.evictSlot('eventEditor')
     }
+  }
+
+  private closeExclusiveChromeExcept(keep?: PanelSlot): void {
+    for (const other of PanelWindowManager.EXCLUSIVE_CHROME_SLOTS) {
+      if (other !== keep) this.evictSlot(other)
+    }
+  }
+
+  private beforeOpenSlot(slot: PanelSlot): void {
+    // Nested confirm / resource windows sit on top of a parent — do not dismiss it.
+    if (PanelWindowManager.NESTED_OVERLAY_SLOTS.has(slot)) {
+      this.evictSlot(slot)
+      return
+    }
+
+    const isChromeExclusive = PanelWindowManager.EXCLUSIVE_CHROME_SLOTS.includes(slot)
+
+    if (isChromeExclusive) {
+      this.closeExclusiveChromeExcept(slot)
+      this.evictSlot('quickEdit')
+      this.evictSlot('eventDetail')
+      this.softDismissEventEditor()
+    } else if (slot === 'eventEditor') {
+      // Close detail under the editor, but keep quickEdit so delete-cancel / editor X
+      // can return to the day list (desktop + window floating panels).
+      this.closeExclusiveChromeExcept()
+      this.evictSlot('eventDetail')
+    } else if (slot === 'quickEdit') {
+      this.closeExclusiveChromeExcept()
+      this.evictSlot('eventDetail')
+      this.evictSlot('eventEditor')
+    } else if (slot === 'eventDetail') {
+      this.closeExclusiveChromeExcept()
+    }
+
     this.evictSlot(slot)
   }
 
@@ -628,18 +680,14 @@ export class PanelWindowManager {
       this.closeSlot('login')
       return
     }
-    // Settings is explicit-close-only — reopen while open focuses, never toggles shut.
-    if (init.kind === 'settings') {
-      const existing = this.entriesBySlot.get('settings')
-      if (existing && isWinAlive(existing.win)) {
-        if (!existing.win.isFocused()) existing.win.focus()
-        return
-      }
-    } else if (
-      init.kind === 'dayListPreview'
+    // Same chrome / reading button again → toggle closed (X / Esc also close).
+    if (
+      init.kind === 'settings'
+      || init.kind === 'dayListPreview'
       || init.kind === 'search'
       || init.kind === 'exportOptions'
       || init.kind === 'footerHelp'
+      || init.kind === 'headerTitleEditor'
     ) {
       const existing = this.entriesBySlot.get(init.kind)
       if (existing && isWinAlive(existing.win)) {
@@ -697,6 +745,8 @@ export class PanelWindowManager {
       || init.kind === 'eventResourceList'
       || init.kind === 'attachmentViewer'
       || init.kind === 'headerTitleEditor'
+      // Top-level so the native color eyedropper can sample outside the settings panel.
+      || init.kind === 'settings'
     const topLevel =
       topLevelOption ?? (forceTopLevel || (this.options.isWorkerEmbedded?.() ?? false))
     // 세로보기: top-level (above WorkerW) but not always-on-top over other apps.
@@ -865,59 +915,8 @@ export class PanelWindowManager {
     if (this.entriesBySlot.size === 0) return
     // File/save dialogs are outside panel bounds — do not close the parent panel.
     if (isNativeDialogOpen()) return
-    const now = Date.now()
-    if (now < this.outsideBlockedUntil) return
-    if (now - this.lastOutsideCloseAt < OUTSIDE_CLOSE_COOLDOWN_MS) return
-
-    const entries = Array.from(this.entriesBySlot.values())
-    const insideAnyPanel = entries.some((entry) => {
-      const bounds = winBounds(entry.win)
-      if (!bounds) return false
-      return (
-        pt.x >= bounds.x &&
-        pt.y >= bounds.y &&
-        pt.x < bounds.x + bounds.width &&
-        pt.y < bounds.y + bounds.height
-      )
-    })
-
-    // Click on any floating panel — keep all panels open; z-order follows focus.
-    if (insideAnyPanel) return
-
-    // Same toolbar button that opened this panel — let the button toggle it closed.
-    // Without this, outside-close + the same click reopening looks like "never toggles".
-    const toggleHit = this.options.getChromeToggleHit?.(pt)
-    if (toggleHit) {
-      const existing = this.entriesBySlot.get(toggleHit)
-      if (existing && isWinAlive(existing.win)) return
-    }
-
-    // Working in the app a panel just opened a link / attachment in.
-    if (this.shouldKeepPanelsForForeignClick(pt)) return
-
-    this.lastOutsideCloseAt = now
-    const dismissableSlots = Array.from(this.entriesBySlot.keys()).filter(
-      (slot) => !EXPLICIT_CLOSE_ONLY_SLOTS.has(slot)
-    )
-
-    // Event editor: ask renderer to save-if-dirty then close (do not destroy cold).
-    // Do not force-close on a timer — recurring edit may open a scope dialog and stay open.
-    const editor = this.entriesBySlot.get('eventEditor')
-    if (editor && isWinAlive(editor.win)) {
-      this.blockOutsideClose(900)
-      for (const slot of dismissableSlots) {
-        if (slot !== 'eventEditor') this.closeSlot(slot)
-      }
-      try {
-        editor.win.webContents.send('panel-request-dismiss')
-      } catch {
-        this.closeSlot('eventEditor')
-      }
-      return
-    }
-
-    for (const slot of dismissableSlots) {
-      this.closeSlot(slot)
-    }
+    // After opening a link / attachment in another app, restore z-order when focus returns.
+    // Do not dismiss panels on outside click — close via X / Esc / opener toggle / exclusive open.
+    void this.shouldKeepPanelsForForeignClick(pt)
   }
 }

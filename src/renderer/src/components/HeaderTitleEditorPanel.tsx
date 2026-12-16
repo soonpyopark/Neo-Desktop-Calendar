@@ -9,6 +9,7 @@ import {
 } from '../../../shared/headerTitle'
 import { insertTextAtCursor } from '../lib/insertAtCursor'
 import { setIgnoreMouseEvents } from '../lib/mouseBridge'
+import { CloseIcon } from './CalendarHeaderIcons'
 import { CalendarColorPalette } from './CalendarColorPalette'
 import { EmojiPickerButton } from './EmojiPickerButton'
 import { InteractionUI } from './InteractionUI'
@@ -92,9 +93,10 @@ export function HeaderTitleEditorPanel({
           type="button"
           className="header-title-editor-close"
           aria-label="닫기"
+          title="닫기"
           onClick={onClose}
         >
-          ×
+          <CloseIcon size={18} />
         </button>
       </header>
 
@@ -168,11 +170,11 @@ export function HeaderTitleEditorPanel({
   }
 
   // Browser / unlocked desktop: same transparent overlay stack as search & settings.
+  // Close via X / Esc / opener toggle only — not backdrop click.
   return createPortal(
     <div
       className="header-title-editor-backdrop interaction-ui fixed inset-0 z-[55]"
       role="presentation"
-      onClick={onClose}
       onMouseEnter={() => setIgnoreMouseEvents(false)}
       onMouseLeave={() => setIgnoreMouseEvents(true, { forwardToOverlay: true })}
     >
@@ -180,11 +182,7 @@ export function HeaderTitleEditorPanel({
         className="pointer-events-none fixed inset-0 z-[56] flex items-center justify-center"
         role="presentation"
       >
-        <div
-          className="header-title-editor-inline-wrap pointer-events-auto relative z-[1] shadow-[0_8px_28px_rgba(0,0,0,0.18)]"
-          onClick={(event) => event.stopPropagation()}
-          onMouseDown={(event) => event.stopPropagation()}
-        >
+        <div className="header-title-editor-inline-wrap pointer-events-auto relative z-[1] shadow-[0_8px_28px_rgba(0,0,0,0.18)]">
           {body}
         </div>
       </div>

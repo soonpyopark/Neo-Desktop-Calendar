@@ -3,7 +3,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
   type MouseEvent,
   type ReactElement
 } from 'react'
@@ -13,11 +12,14 @@ export type DayNumberProps = {
   lunarLabel: string | null
   lunarDay: number | null
   solarTerm: string | null
-  /** Highlight color for the star marker at the right end of the date row. */
-  highlight?: string | null
+  /** One star per highlighted event that day — each entry is that event’s color. */
+  highlightColors?: string[]
   onClick?: (event: MouseEvent<HTMLDivElement>) => void
   onDoubleClick?: (event: MouseEvent<HTMLDivElement>) => void
 }
+
+const STAR_PATH =
+  'M12 2.6l2.7 5.48 6.05.88-4.38 4.27 1.03 6.02L12 16.4l-5.4 2.85 1.03-6.02-4.38-4.27 6.05-.88L12 2.6z'
 
 /** MDC DayNumber — 양력 + 음력(+좁은 칸 축약) + 절기/삼복. */
 export function DayNumber({
@@ -25,7 +27,7 @@ export function DayNumber({
   lunarLabel,
   lunarDay,
   solarTerm,
-  highlight = null,
+  highlightColors = [],
   onClick,
   onDoubleClick
 }: DayNumberProps): ReactElement {
@@ -34,6 +36,8 @@ export function DayNumber({
   const termSuffix = solarTerm ? ` ${solarTerm}` : ''
   const fullDisplay = `(${lunarLabel})${termSuffix}`
   const [useShortLabel, setUseShortLabel] = useState(false)
+  const stars = highlightColors.filter(Boolean)
+  const hasStars = stars.length > 0
 
   const measure = useCallback(() => {
     const root = rootRef.current
@@ -45,8 +49,8 @@ export function DayNumber({
 
     const gap =
       Number.parseFloat(getComputedStyle(root).getPropertyValue('--day-number-gap')) || 0
-    const starEl = root.querySelector('.day-highlight-star')
-    const starWidth = starEl instanceof HTMLElement ? starEl.offsetWidth : 0
+    const starsEl = root.querySelector('.day-highlight-stars')
+    const starWidth = starsEl instanceof HTMLElement ? starsEl.offsetWidth : 0
     setUseShortLabel(
       solarEl.offsetWidth + gap + measureEl.offsetWidth + starWidth > root.clientWidth
     )
@@ -71,13 +75,12 @@ export function DayNumber({
       observer.disconnect()
       if (raf) window.cancelAnimationFrame(raf)
     }
-  }, [measure, solar, lunarLabel, termSuffix, highlight])
+  }, [measure, solar, lunarLabel, termSuffix, stars.length])
 
   return (
     <div
-      className={`day-number${highlight ? ' has-highlight' : ''}`}
+      className={`day-number${hasStars ? ' has-highlight' : ''}`}
       ref={rootRef}
-      style={highlight ? ({ '--day-highlight': highlight } as CSSProperties) : undefined}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
     >
@@ -93,18 +96,20 @@ export function DayNumber({
           {solarTerm ? <span className="solar-term">{solarTerm}</span> : null}
         </>
       ) : null}
-      {highlight ? (
-        <svg
-          className="day-highlight-star"
-          viewBox="0 0 24 24"
-          aria-hidden
-          focusable="false"
-        >
-          <path
-            d="M12 2.6l2.7 5.48 6.05.88-4.38 4.27 1.03 6.02L12 16.4l-5.4 2.85 1.03-6.02-4.38-4.27 6.05-.88L12 2.6z"
-            fill="currentColor"
-          />
-        </svg>
+      {hasStars ? (
+        <span className="day-highlight-stars" aria-hidden>
+          {stars.map((color, index) => (
+            <svg
+              key={`${color}-${index}`}
+              className="day-highlight-star"
+              viewBox="0 0 24 24"
+              focusable="false"
+              style={{ color }}
+            >
+              <path d={STAR_PATH} fill="currentColor" />
+            </svg>
+          ))}
+        </span>
       ) : null}
     </div>
   )

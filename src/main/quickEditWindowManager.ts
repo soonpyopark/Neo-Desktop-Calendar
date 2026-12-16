@@ -1,8 +1,6 @@
 import { BrowserWindow, ipcMain, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { focusWindowForTextInput } from './windowFocus'
-import { subscribeGlobalMouseDown, type ScreenPoint } from './globalMouseHook'
-import { isNativeDialogOpen } from './nativeDialogGuard'
 import { getWindowDipScreenBounds } from './wallpaper'
 import {
   computeQuickEditWindowBounds,
@@ -13,9 +11,6 @@ import {
 } from '../shared/quickEditLayout'
 import type { OpenDayQuickEditPayload } from '../shared/ipc'
 import type { WallpaperBrowserWindow } from './wallpaper'
-
-const OUTSIDE_CLOSE_GRACE_MS = 350
-const OUTSIDE_CLOSE_COOLDOWN_MS = 400
 
 type OpenOptions = {
   dateKey: string
@@ -29,9 +24,6 @@ export class QuickEditWindowManager {
   private quickEditWindow: BrowserWindow | null = null
   private pendingInit: QuickEditWindowInit | null = null
   private pendingAnchorScreen: QuickEditAnchorRect | null = null
-  private unsubscribeOutside: (() => void) | null = null
-  private outsideBlockedUntil = 0
-  private lastOutsideCloseAt = 0
 
   constructor(
     private readonly onDeferToMain: (payload: QuickEditDeferToMainPayload) => void
@@ -181,8 +173,6 @@ export class QuickEditWindowManager {
       if (win.isDestroyed()) return
       win.show()
       focusWindowForTextInput(win)
-      this.outsideBlockedUntil = Date.now() + OUTSIDE_CLOSE_GRACE_MS
-      this.startOutsideListener()
     })
 
     win.on('closed', () => {
@@ -191,7 +181,6 @@ export class QuickEditWindowManager {
       }
       this.pendingInit = null
       this.pendingAnchorScreen = null
-      this.stopOutsideListener()
     })
 
     if (process.env.ELECTRON_RENDERER_URL) {
@@ -239,37 +228,4 @@ export class QuickEditWindowManager {
     })
   }
 
-  private startOutsideListener(): void {
-    if (this.unsubscribeOutside) return
-    this.unsubscribeOutside = subscribeGlobalMouseDown((pt, _button) => {
-      this.handleOutsideClick(pt)
-    })
-  }
-
-  private stopOutsideListener(): void {
-    this.unsubscribeOutside?.()
-    this.unsubscribeOutside = null
-  }
-
-  private handleOutsideClick(pt: ScreenPoint): void {
-    if (!this.isOpen()) return
-    if (isNativeDialogOpen()) return
-    const now = Date.now()
-    if (now < this.outsideBlockedUntil) return
-    if (now - this.lastOutsideCloseAt < OUTSIDE_CLOSE_COOLDOWN_MS) return
-
-    const win = this.quickEditWindow
-    if (!win || win.isDestroyed()) return
-
-    const bounds = win.getBounds()
-    const inside =
-      pt.x >= bounds.x &&
-      pt.y >= bounds.y &&
-      pt.x < bounds.x + bounds.width &&
-      pt.y < bounds.y + bounds.height
-    if (inside) return
-
-    this.lastOutsideCloseAt = now
-    this.close()
-  }
 }

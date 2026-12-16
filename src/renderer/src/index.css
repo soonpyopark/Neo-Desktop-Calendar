@@ -72,8 +72,8 @@
     var(--gcal-in-month-fill) calc(var(--neo-shell-opacity) * 100%),
     transparent
   );
-  --gcal-sunday-fill: color-mix(in srgb, var(--gcal-sunday) 12%, var(--gcal-in-month-fill));
-  --gcal-saturday-fill: color-mix(in srgb, var(--gcal-saturday) 12%, var(--gcal-in-month-fill));
+  --gcal-sunday-fill: color-mix(in srgb, var(--gcal-sunday) 6%, var(--gcal-in-month-fill));
+  --gcal-saturday-fill: color-mix(in srgb, var(--gcal-saturday) 6%, var(--gcal-in-month-fill));
   --gcal-sunday-col-bg: color-mix(
     in srgb,
     var(--gcal-sunday-fill) calc(var(--neo-shell-opacity) * 100%),
@@ -104,8 +104,8 @@
   --event-letter-spacing: -0.06em;
   --event-letter-width: 0.88;
   --event-lane-height: 18px;
-  --event-lane-step: 20px;
-  --day-event-gap: 1px;
+  --event-lane-step: 19px;
+  --day-event-gap: 2px;
   --event-more-offset: 2px;
   --neo-header-opacity: 1;
   --neo-shell-opacity: 1;
@@ -142,8 +142,8 @@
   --neo-header-fill: var(--neo-opacity-fill);
   --neo-footer-fill: var(--neo-opacity-fill);
   --gcal-in-month-fill: var(--neo-opacity-fill);
-  --gcal-sunday-fill: color-mix(in srgb, var(--gcal-sunday) 20%, var(--gcal-in-month-fill));
-  --gcal-saturday-fill: color-mix(in srgb, var(--gcal-saturday) 20%, var(--gcal-in-month-fill));
+  --gcal-sunday-fill: color-mix(in srgb, var(--gcal-sunday) 10%, var(--gcal-in-month-fill));
+  --gcal-saturday-fill: color-mix(in srgb, var(--gcal-saturday) 10%, var(--gcal-in-month-fill));
   --gcal-other-month-fill: #3a3b3f;
   --gcal-week-chrome-fill: #45474b;
   --gcal-other-month-text: #9aa0a6;
@@ -361,12 +361,39 @@ textarea {
   padding-block: 0.25rem;
 }
 
+/*
+ * Collapsed: brand + period + auth share one full-width track so the period
+ * toolbar keeps the same horizontal center as the expanded (period spans all)
+ * layout. Brand/auth sit on the sides above the toolbar.
+ */
 .is-header-collapsed .app-chrome-layout {
-  grid-template: 'brand period auth' auto / max-content minmax(0, 1fr) max-content;
+  grid-template: 'stack' auto / minmax(0, 1fr);
+}
+
+.is-header-collapsed .app-chrome-brand,
+.is-header-collapsed .app-chrome-auth,
+.is-header-collapsed .header-period-row {
+  grid-area: stack;
 }
 
 .is-header-collapsed .app-chrome-brand {
+  z-index: 2;
   min-height: 0;
+  justify-self: start;
+  align-self: center;
+  max-width: min(36%, 14rem);
+}
+
+.is-header-collapsed .app-chrome-auth {
+  z-index: 2;
+  justify-self: end;
+  align-self: center;
+}
+
+.is-header-collapsed .header-period-row {
+  z-index: 1;
+  justify-self: stretch;
+  width: 100%;
 }
 
 .is-header-collapsed .app-chrome-brand-label {
@@ -377,13 +404,31 @@ textarea {
   height: 1.75rem;
 }
 
-/* When a single row would leave too little room to scroll, keep the full logo
-   and auth on top without bringing back the personal title. */
+/* Very narrow: stack brand/auth above period so they do not cover the toolbar. */
 @container (max-width: 425px) {
   .is-header-collapsed .app-chrome-layout {
     grid-template:
       'brand auth' auto
       'period period' auto / minmax(0, 1fr) auto;
+  }
+
+  .is-header-collapsed .app-chrome-brand,
+  .is-header-collapsed .app-chrome-auth,
+  .is-header-collapsed .header-period-row {
+    grid-area: auto;
+  }
+
+  .is-header-collapsed .app-chrome-brand {
+    grid-area: brand;
+    max-width: none;
+  }
+
+  .is-header-collapsed .app-chrome-auth {
+    grid-area: auth;
+  }
+
+  .is-header-collapsed .header-period-row {
+    grid-area: period;
   }
 
   .is-header-collapsed .app-chrome-logout {
@@ -474,36 +519,31 @@ textarea {
 }
 
 .period-toolbar-group + .period-toolbar-group {
-  border-inline-start: 1px solid var(--gcal-border);
-  padding-inline-start: 0.4rem;
+  border-inline-start: 1px solid color-mix(in srgb, var(--gcal-border) 80%, transparent);
+  padding-inline-start: 0.35rem;
+  margin-inline-start: 0.1rem;
 }
 
-.header-period-row button,
-.day-list-preview-navigation button {
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--gcal-body);
-}
-
-.header-period-row button:not(:disabled):hover,
-.day-list-preview-navigation button:not(:disabled):hover {
-  background: var(--gcal-surface-2);
-}
-
-.header-period-row button[aria-pressed='true'],
-.header-period-row button[aria-expanded='true'] {
-  border-color: color-mix(in srgb, var(--gcal-blue) 40%, transparent);
-  background: var(--gcal-blue-soft);
-  color: var(--gcal-blue-dark);
-}
-
-.period-toolbar-display-options {
-  display: flex;
+/* View + date navigation as one segmented cluster. */
+.period-toolbar-segment {
+  display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 0.2rem;
+  gap: 0.12rem;
+  padding: 0.15rem;
+  border: 1px solid color-mix(in srgb, var(--gcal-border) 88%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--gcal-surface) 52%, transparent);
 }
 
-.period-toolbar-display-toggle,
+.period-toolbar-segment-divider {
+  width: 1px;
+  align-self: stretch;
+  margin-block: 0.2rem;
+  margin-inline: 0.15rem;
+  background: color-mix(in srgb, var(--gcal-border) 90%, transparent);
+}
+
 .period-toolbar-lunar {
   display: none;
 }
@@ -514,14 +554,131 @@ textarea {
   }
 }
 
-@container (max-width: 960px) {
-  .period-toolbar-display-toggle {
-    display: inline-flex;
-  }
+.header-period-row button,
+.day-list-preview-navigation button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--gcal-muted);
+}
 
-  .period-toolbar-display:not(.is-expanded) .period-toolbar-display-options {
-    display: none;
-  }
+.header-period-row button:not(:disabled):hover,
+.day-list-preview-navigation button:not(:disabled):hover {
+  background: var(--gcal-surface-2);
+  color: var(--gcal-heading);
+}
+
+.header-period-row button[aria-pressed='true'],
+.header-period-row button[aria-expanded='true'] {
+  background: var(--gcal-blue-soft);
+  color: var(--gcal-blue-dark);
+}
+
+.header-toolbar-more {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.header-toolbar-more-menu {
+  min-width: min(300px, calc(100vw - 24px));
+  max-width: min(340px, calc(100vw - 24px));
+  padding: 6px;
+  border: 1px solid var(--gcal-border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-g-lg, 0 8px 28px rgba(60, 64, 67, 0.22));
+  color: var(--gcal-body);
+}
+
+.header-toolbar-more-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+}
+
+.header-toolbar-more-section + .header-toolbar-more-section {
+  border-top: 1px solid color-mix(in srgb, var(--gcal-border) 80%, transparent);
+  margin-top: 4px;
+  padding-top: 8px;
+}
+
+.header-toolbar-more-label {
+  margin: 0 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--gcal-muted);
+}
+
+.header-toolbar-more-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--gcal-heading);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.header-toolbar-more-row:hover:not(:disabled) {
+  background: var(--gcal-surface-2);
+}
+
+.header-toolbar-more-row.is-active,
+.header-toolbar-more-row[aria-checked='true']:not(.is-danger) {
+  background: color-mix(in srgb, var(--gcal-blue-soft) 70%, transparent);
+}
+
+.header-toolbar-more-row.is-danger {
+  color: #b71c1c;
+}
+
+.dark .header-toolbar-more-row.is-danger {
+  color: #fce8e6;
+}
+
+.header-toolbar-more-adjust {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px 4px;
+}
+
+.header-toolbar-more-adjust-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.header-toolbar-more-adjust-label {
+  min-width: 1.75em;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gcal-heading);
+  text-align: center;
+  cursor: pointer;
+}
+
+.header-toolbar-more-adjust-label:hover:not(:disabled) {
+  background: var(--gcal-surface-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.header-toolbar-more-adjust-row button {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
 }
 
 .header-period-scroll-btn {
@@ -549,18 +706,6 @@ textarea {
   height: 16px;
 }
 
-.header-period-row :is(
-  [data-toolbar-action='search'],
-  [data-toolbar-action='day-list-preview'],
-  [data-toolbar-action='export'],
-  [data-toolbar-action='settings']
-) svg {
-  color: var(--neo-header-feature-icon-red, #a50e0e);
-}
-
-.dark .header-period-row {
-  --neo-header-feature-icon-red: #f6aea9;
-}
 
 /* MDC SiteLink — footer URL (text-xs / muted → blue underline on hover). */
 .site-link {
@@ -669,7 +814,7 @@ textarea {
   overscroll-behavior: none;
 }
 
-/* Completed event bars use muted text without a strike. */
+/* Completed event bars use muted text; optional strikethrough via view option. */
 .event-bar.is-completed {
   color: var(--gcal-completed-text);
   background-color: transparent;
@@ -678,13 +823,17 @@ textarea {
 }
 
 .event-bar.is-completed .event-bar-accent {
-  background-color: #9aa0a6;
+  background-color: var(--event-accent, #9aa0a6);
 }
 
-/* Dark mode: light pastel chips sit on dark cells — brighten slightly on hover (MDC feel). */
-.dark .event-bar:hover:not(.is-completed) {
-  filter: brightness(1.06);
+.event-bar.is-completed-strike .event-title-name,
+.event-bar.is-completed-strike .event-title-text,
+.day-event-stack .event-bar.is-completed-strike .event-title-name {
+  text-decoration: line-through;
+  text-decoration-thickness: from-font;
+  text-decoration-color: currentColor;
 }
+
 
 /* Year view — 12 mini months (transparent shell; cards use --gcal-in-month-bg) */
 .year-view {
@@ -823,8 +972,8 @@ textarea {
 
 .month-view {
   --month-grid-line: color-mix(in srgb, var(--gcal-grid-line) 68%, var(--gcal-in-month-fill));
-  --month-sunday-bg: color-mix(in srgb, var(--gcal-sunday-col-bg) 55%, var(--gcal-in-month-bg));
-  --month-saturday-bg: color-mix(in srgb, var(--gcal-saturday-col-bg) 55%, var(--gcal-in-month-bg));
+  --month-sunday-bg: color-mix(in srgb, var(--gcal-sunday-col-bg) 32%, var(--gcal-in-month-bg));
+  --month-saturday-bg: color-mix(in srgb, var(--gcal-saturday-col-bg) 32%, var(--gcal-in-month-bg));
 }
 
 .month-weekdays,
@@ -1090,61 +1239,54 @@ textarea {
   white-space: nowrap;
 }
 
-/*
- * 날짜 강조 — date keeps the same left inset as other days (−4px);
- * underline/star track the event-bar column (left/right: 1px).
- */
-.day-number.has-highlight {
-  align-self: stretch;
-  box-sizing: border-box;
-  width: auto;
-  max-width: none;
-  margin-left: -4px; /* same as .day-number — do not shift the solar digit */
-  margin-right: 1px; /* match .event-bar right */
-  padding-bottom: 3px;
+/* 날짜 강조 — star only, flush after lunar parentheses (no underline). */
+.day-number .day-highlight-stars {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 1px;
+  margin-left: 2px;
 }
 
 .day-number .day-highlight-star {
   flex-shrink: 0;
-  margin-left: auto; /* push to the event-bar’s right edge */
   width: calc(clamp(12px, 1.55vh, 15px) * var(--event-density, 1));
   height: calc(clamp(12px, 1.55vh, 15px) * var(--event-density, 1));
-  color: var(--day-highlight, #caa458);
 }
 
-.day-number.has-highlight::after {
-  content: '';
-  position: absolute;
-  /* day-number at −4px; event-bar at +1px → underline starts 5px in */
-  left: 5px;
-  right: 0;
-  bottom: 0;
-  height: 2px;
-  z-index: 1;
-  pointer-events: none;
-  border-radius: 1px;
-  background: var(--day-highlight, #caa458);
-}
-
-.day-cell.other-month .day-number .day-highlight-star,
-.day-cell.other-month .day-number.has-highlight::after {
+.day-cell.other-month .day-number .day-highlight-stars {
   opacity: 0.7;
 }
 
-/* Persistent “today” frame — softer than theme blue; selection stays solid 2px. */
-.day-cell.today {
+/*
+ * Today vs selection vs date-highlight:
+ * - today → soft wash + thin ring + solar pill (orientation)
+ * - selected → solid 2px frame (active cell)
+ * - date-highlight → star beside lunar only (does not compete with frames)
+ */
+.day-cell.today:not(.other-month) {
   z-index: 1;
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--gcal-blue) 45%, transparent);
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--gcal-blue) 7%, transparent),
+    color-mix(in srgb, var(--gcal-blue) 7%, transparent)
+  );
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--gcal-blue) 42%, transparent);
+}
+
+.day-cell.today.selected {
+  /* Selection frame wins; keep wash, drop the thin today ring. */
+  box-shadow: none;
 }
 
 .day-cell.selected::after {
   content: '';
   position: absolute;
-  inset: 1px;
+  inset: 0;
   z-index: 3;
   pointer-events: none;
   border: 2px solid var(--gcal-blue);
-  border-radius: 4px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gcal-page-solid) 55%, transparent);
 }
 
 .month-view .day-cell.today .day-number .solar {
@@ -1153,6 +1295,8 @@ textarea {
   border-radius: 50%;
   background: var(--gcal-blue);
   color: var(--gcal-page-solid);
+  font-weight: 700;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--gcal-blue) 35%, transparent);
 }
 
 .day-events {
@@ -1173,7 +1317,7 @@ textarea {
   overflow: hidden;
   height: var(--event-lane-height);
   top: calc(var(--day-event-gap) + var(--event-lane, 0) * var(--event-lane-step));
-  padding: 0 1px 0 0;
+  padding: 0 5px 0 0;
   border: 0;
   border-radius: 4px;
   font-size: calc(clamp(8.5px, 1.25vh, 11.5px) * var(--event-density, 1));
@@ -1181,8 +1325,9 @@ textarea {
   letter-spacing: var(--event-letter-spacing, -0.06em);
   text-align: left;
   white-space: nowrap;
-  color: var(--event-text, #3c4043);
-  background-color: var(--event-bg, #e8eaed);
+  /* Color chip removed — calendar color lives on the leading mark only. */
+  color: var(--gcal-heading, #3c4043);
+  background-color: transparent;
   cursor: pointer;
   z-index: 1;
   opacity: 1;
@@ -1198,17 +1343,55 @@ textarea {
   z-index: 2;
 }
 
-/* Space after accent/mark (was ~1ch before density tighten). */
+/* Space after accent/mark — keep title off the chip edge. */
 .event-bar > .event-bar-accent,
 .event-bar > .event-bar-glyph {
-  margin-right: 1ch;
+  margin-right: 0.85ch;
+}
+
+.event-accent-check {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  width: 0.62em;
+  min-width: 8px;
+  height: 1.35em;
+  color: var(--event-accent, currentColor);
+}
+
+.event-bar > .event-accent-check {
+  margin-right: 0.55ch;
+}
+
+.event-accent-check svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* Narrow horizontally, taller vertically. */
+  transform: scaleX(0.78) scaleY(1.55);
+  transform-origin: center;
+}
+
+.event-accent-check--dot {
+  align-self: flex-start;
+  width: 9px;
+  height: 16px;
+  min-width: 9px;
+  margin-top: 0;
+}
+
+.event-accent-check--dot svg {
+  transform: scaleX(0.78) scaleY(1.45);
+  transform-origin: center;
 }
 
 .event-bar > .event-time,
 .event-bar > .event-day-index,
 .event-bar > .event-tag-icons,
 .event-bar > .event-title {
-  margin-left: 1px;
+  margin-left: 2px;
 }
 
 .event-time {
@@ -1244,17 +1427,45 @@ textarea {
   border-radius: 0 4px 4px 0;
 }
 
-.event-bar:hover {
-  filter: brightness(0.96);
+.event-bar:hover:not(.is-completed) {
+  background-color: color-mix(in srgb, var(--gcal-blue-soft, #e8f0fe) 55%, transparent);
+}
+
+/* Wavy underline under highlighted events (mask + solid color). */
+.event-bar.has-underline::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  bottom: 0;
+  height: 4px;
+  pointer-events: none;
+  background-color: var(--event-underline, #caa458);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='4' viewBox='0 0 12 4' fill='none'%3E%3Cpath d='M0 2c1.5-2 3-2 4.5 0s3 2 4.5 0 3-2 3-2' stroke='%23000' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='4' viewBox='0 0 12 4' fill='none'%3E%3Cpath d='M0 2c1.5-2 3-2 4.5 0s3 2 4.5 0 3-2 3-2' stroke='%23000' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: repeat-x;
+  mask-repeat: repeat-x;
+  -webkit-mask-size: 12px 4px;
+  mask-size: 12px 4px;
+  -webkit-mask-position: left bottom;
+  mask-position: left bottom;
 }
 
 .event-bar-accent {
   flex-shrink: 0;
   align-self: stretch;
-  width: 2px;
+  width: 3px;
   margin-right: 0;
-  border-radius: 2px 0 0 2px;
+  border-radius: 1px;
   background-color: var(--event-accent, #039be5);
+}
+
+.event-bar-accent--round {
+  align-self: center;
+  width: 0.55em;
+  height: 0.55em;
+  min-height: 7px;
+  border-radius: 999px;
 }
 
 .event-title {
@@ -1290,7 +1501,7 @@ textarea {
   flex-wrap: wrap;
   height: auto;
   min-height: var(--event-lane-height);
-  padding-block: 2px;
+  padding-block: 3px;
 }
 
 .day-event-stack > .event-bar--overflow {
@@ -1641,7 +1852,7 @@ input[type='search']::-ms-clear,
   border-radius: 1em;
   background: color-mix(in srgb, var(--gcal-blue) 20%, var(--day-list-paper));
   color: var(--gcal-heading);
-  font-size: 0.75em;
+  font-size: 1em;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -1701,7 +1912,7 @@ input[type='search']::-ms-clear,
   gap: 0.375rem;
   margin: 0;
   color: var(--gcal-heading);
-  font-weight: 600;
+  font-weight: 400;
   white-space: pre-wrap;
   word-break: break-word;
   border-radius: 0.25rem;
@@ -3112,11 +3323,34 @@ body.is-resizing-window {
 }
 
 .day-quick-edit-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
   margin: 0;
+  min-width: 0;
   font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--gcal-heading);
+}
+
+.day-quick-edit-title-lunar {
+  font-weight: 500;
+  color: var(--gcal-muted);
+}
+
+.day-quick-edit-title-stars {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 1px;
+  margin-left: 0.15rem;
+  line-height: 1;
+}
+
+.day-quick-edit-title-stars .day-highlight-star {
+  width: 0.9rem;
+  height: 0.9rem;
 }
 
 .day-quick-edit-close {
@@ -3271,6 +3505,34 @@ body.is-resizing-window {
   background: color-mix(in srgb, var(--gcal-blue) 17%, var(--gcal-page));
 }
 
+/* 일정 강조: month event-bar fill — keep hover readable without wiping the tint. */
+.day-quick-edit-row.has-event-highlight:hover {
+  filter: brightness(0.97);
+}
+
+.day-quick-edit-row.has-event-highlight .day-quick-edit-item-flow {
+  color: inherit;
+}
+
+.day-quick-edit-row.has-event-underline::after {
+  content: '';
+  position: absolute;
+  left: 0.35rem;
+  right: 0.35rem;
+  bottom: 1px;
+  height: 4px;
+  pointer-events: none;
+  background-color: var(--event-underline, #caa458);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='4' viewBox='0 0 12 4' fill='none'%3E%3Cpath d='M0 2c1.5-2 3-2 4.5 0s3 2 4.5 0 3-2 3-2' stroke='%23000' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='4' viewBox='0 0 12 4' fill='none'%3E%3Cpath d='M0 2c1.5-2 3-2 4.5 0s3 2 4.5 0 3-2 3-2' stroke='%23000' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: repeat-x;
+  mask-repeat: repeat-x;
+  -webkit-mask-size: 12px 4px;
+  mask-size: 12px 4px;
+  -webkit-mask-position: left bottom;
+  mask-position: left bottom;
+}
+
 .day-quick-edit-check {
   height: 0.875rem;
   width: 0.875rem;
@@ -3309,8 +3571,14 @@ body.is-resizing-window {
   white-space: normal;
 }
 
-.day-quick-edit-row.is-completed .day-quick-edit-item-flow {
+.day-quick-edit-row.is-completed .day-quick-edit-item-flow,
+.day-quick-edit-row.is-completed.has-event-highlight .day-quick-edit-item-flow {
   color: var(--gcal-completed-text);
+}
+
+.day-quick-edit-row.is-completed-strike .day-quick-edit-item-title {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
 }
 
 .day-quick-edit-trailing {
@@ -3394,6 +3662,7 @@ body.is-resizing-window {
 
 .day-quick-edit-footer-left .day-quick-edit-color-trigger,
 .day-quick-edit-footer-left .day-quick-edit-highlight-trigger,
+.day-quick-edit-footer-left .day-quick-edit-underline-trigger,
 .day-quick-edit-footer-left .day-quick-edit-edit,
 .day-quick-edit-footer-left .event-link-picker-trigger,
 .day-quick-edit-footer-left .event-attach-picker-trigger,
@@ -3415,6 +3684,7 @@ body.is-resizing-window {
 
 .day-quick-edit-footer-left .day-quick-edit-color-trigger:hover,
 .day-quick-edit-footer-left .day-quick-edit-highlight-trigger:hover,
+.day-quick-edit-footer-left .day-quick-edit-underline-trigger:hover,
 .day-quick-edit-footer-left .day-quick-edit-edit:hover,
 .day-quick-edit-footer-left .event-link-picker-trigger:hover,
 .day-quick-edit-footer-left .event-attach-picker-trigger:hover,
@@ -3425,6 +3695,7 @@ body.is-resizing-window {
 
 .day-quick-edit-footer-left .day-quick-edit-color-trigger[aria-expanded='true']:not(.has-color),
 .day-quick-edit-footer-left .day-quick-edit-highlight-trigger[aria-expanded='true'],
+.day-quick-edit-footer-left .day-quick-edit-underline-trigger[aria-expanded='true'],
 .day-quick-edit-footer-left .event-link-picker-trigger[aria-expanded='true'],
 .day-quick-edit-footer-left .event-link-picker-trigger.has-link,
 .day-quick-edit-footer-left .event-attach-picker-trigger.has-files,
@@ -3460,6 +3731,7 @@ body.is-resizing-window {
 
 .day-quick-edit-footer-left .day-quick-edit-color-trigger:disabled,
 .day-quick-edit-footer-left .day-quick-edit-highlight-trigger:disabled,
+.day-quick-edit-footer-left .day-quick-edit-underline-trigger:disabled,
 .day-quick-edit-footer-left .day-quick-edit-edit:disabled,
 .day-quick-edit-footer-left .event-link-picker-trigger:disabled,
 .day-quick-edit-footer-left .event-attach-picker-trigger:disabled,
@@ -3470,6 +3742,7 @@ body.is-resizing-window {
 
 .day-quick-edit-footer-left .day-quick-edit-color-trigger:disabled:hover,
 .day-quick-edit-footer-left .day-quick-edit-highlight-trigger:disabled:hover,
+.day-quick-edit-footer-left .day-quick-edit-underline-trigger:disabled:hover,
 .day-quick-edit-footer-left .day-quick-edit-edit:disabled:hover,
 .day-quick-edit-footer-left .event-link-picker-trigger:disabled:hover,
 .day-quick-edit-footer-left .event-attach-picker-trigger:disabled:hover,
@@ -3480,6 +3753,7 @@ body.is-resizing-window {
 
 .day-quick-edit-footer-left .day-quick-edit-color-trigger svg,
 .day-quick-edit-footer-left .day-quick-edit-highlight-trigger svg,
+.day-quick-edit-footer-left .day-quick-edit-underline-trigger svg,
 .day-quick-edit-footer-left .day-quick-edit-edit svg,
 .day-quick-edit-footer-left .event-link-picker-trigger svg,
 .day-quick-edit-footer-left .marker-shape-picker-trigger svg {
@@ -3514,13 +3788,25 @@ body.is-resizing-window {
   box-sizing: border-box;
 }
 
-.day-quick-edit-footer-left .day-quick-edit-highlight-trigger svg {
+.day-quick-edit-footer-left .day-quick-edit-highlight-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+}
+
+.day-quick-edit-footer-left .day-quick-edit-highlight-trigger svg,
+.day-quick-edit-footer-left .day-quick-edit-underline-trigger svg {
   width: 18px;
   height: 18px;
 }
 
-.day-quick-edit-highlight-trigger.has-highlight {
+.day-quick-edit-highlight-trigger.has-highlight,
+.day-quick-edit-underline-trigger.has-underline {
   box-shadow: inset 0 0 0 2px var(--gcal-focus-ring-outer, #1a73e8);
+}
+
+.day-quick-edit-underline-trigger.has-underline {
+  color: var(--event-underline, var(--gcal-blue, #1a73e8));
 }
 
 /* Floating panel BrowserWindows — capture the full window hit area (layered alpha pass-through). */
@@ -3756,6 +4042,39 @@ html.neo-panel-window.dark form.shell-solid-surface.rounded-lg {
   line-height: 0.9rem;
   text-align: center;
   box-shadow: 0 0 0 1.5px var(--gcal-surface, #fff);
+}
+
+.day-highlight-target-tabs {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: 0.15rem;
+}
+
+.day-highlight-target-tab {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--gcal-border);
+  border-radius: 999px;
+  background: var(--gcal-surface-2, #f1f3f4);
+  color: var(--gcal-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1;
+  padding: 0.35rem 0.4rem;
+  cursor: pointer;
+}
+
+.day-highlight-target-tab.is-active {
+  border-color: color-mix(in srgb, var(--gcal-blue) 45%, var(--gcal-border));
+  background: var(--gcal-blue-soft, #e8f0fe);
+  color: var(--gcal-blue, #1a73e8);
+}
+
+.day-highlight-target-tab.is-disabled,
+.day-highlight-target-tab:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .day-color-palette {
@@ -4215,12 +4534,14 @@ html.neo-panel-window.dark form.shell-solid-surface.rounded-lg {
 
 /* Quick edit rows: larger hover target for calendar-name tooltip on the accent. */
 .day-quick-edit-row .event-accent-bar-preview,
-.day-quick-edit-row .event-dot-glyph {
+.day-quick-edit-row .event-dot-glyph,
+.day-quick-edit-row .event-accent-check {
   position: relative;
 }
 
 .day-quick-edit-row .event-accent-bar-preview::after,
-.day-quick-edit-row .event-dot-glyph::after {
+.day-quick-edit-row .event-dot-glyph::after,
+.day-quick-edit-row .event-accent-check::after {
   content: '';
   position: absolute;
   inset: -4px;
@@ -4241,9 +4562,10 @@ html.neo-panel-window.dark form.shell-solid-surface.rounded-lg {
 .event-bar-glyph {
   display: inline-flex;
   flex-shrink: 0;
+  align-self: stretch;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 1em;
   line-height: 1;
   color: var(--event-accent, currentColor);
 }
@@ -5155,6 +5477,8 @@ button.is-primary:hover:not(:disabled) {
   min-height: 0;
   min-width: 0;
   border: 1px solid var(--gcal-border);
+  border-radius: 0.75rem;
+  overflow: hidden;
   background-color: var(--gcal-page-solid, #eef0f2);
   color: var(--gcal-heading);
 }
@@ -5164,7 +5488,6 @@ button.is-primary:hover:not(:disabled) {
   width: min(100%, 1024px, var(--app-width, 90dvw));
   height: min(80%, var(--app-height, 80dvh));
   max-height: min(80%, var(--app-height, 80dvh));
-  border-radius: 0.75rem;
 }
 
 @media (max-width: 800px), (max-height: 560px) {
@@ -5180,6 +5503,8 @@ button.is-primary:hover:not(:disabled) {
 html.neo-panel-window .settings-panel-shell {
   height: 100%;
   max-height: 100%;
+  border-radius: 0.75rem;
+  overflow: hidden;
 }
 
 .settings-panel-toolbar {
@@ -5756,6 +6081,25 @@ html.neo-panel-window .settings-panel-shell {
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   color: var(--gcal-muted);
+}
+
+.skin-token-eyedropper {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--gcal-border);
+  border-radius: 0.375rem;
+  background: var(--gcal-surface-2);
+  color: var(--gcal-heading);
+  cursor: pointer;
+}
+
+.skin-token-eyedropper:hover {
+  background: var(--gcal-hover-panel);
 }
 
 .skin-token-clear,

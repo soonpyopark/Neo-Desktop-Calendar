@@ -32,11 +32,11 @@ export function getDefaultCalendarColor(index = 0): string {
   return CALENDAR_COLOR_PALETTE[Math.abs(index) % CALENDAR_COLOR_PALETTE.length] ?? '#1976d2'
 }
 
-/** 다크 모드 일정 바 배경 색 농도 — 투명도를 높인 옅은 파스텔 */
-export const CALENDAR_EVENT_BG_OPACITY = 0.2
+/** 다크 모드 일정 바 배경 색 농도 — 파스텔이되 글자와 구분되게 */
+export const CALENDAR_EVENT_BG_OPACITY = 0.26
 
-/** 라이트 모드 일정 바 배경 색 농도 — 투명도를 높인 옅은 파스텔 */
-export const CALENDAR_EVENT_BG_OPACITY_LIGHT = 0.12
+/** 라이트 모드 일정 바 배경 색 농도 — 너무 옅으면 대비가 무너짐 */
+export const CALENDAR_EVENT_BG_OPACITY_LIGHT = 0.2
 
-/** 일정 바 글자·마크를 원색 대비 얼마나 진하게 (1.5 = 150%) */
-export const CALENDAR_EVENT_INK_DEPTH_LIGHT = 1.5
+/** 일정 바 글자·마크를 원색 대비 얼마나 진하게 (1.7 ≈ 더 읽기 쉬운 잉크) */
+export const CALENDAR_EVENT_INK_DEPTH_LIGHT = 1.7

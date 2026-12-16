@@ -171,12 +171,17 @@ export const PERIOD_TOOLBAR_ACTIONS = {
   toggleEvents: 'toggle-events',
   toggleCompleted: 'toggle-completed',
   toggleDisplayOptions: 'toggle-display-options',
+  /** Overflow “⋯” menu (display tweaks, hide toggles, mode, export, …). */
+  moreMenu: 'more-menu',
   densityDown: 'density-down',
   densityUp: 'density-up',
+  densityReset: 'density-reset',
   letterSpacingDown: 'letter-spacing-down',
   letterSpacingUp: 'letter-spacing-up',
+  letterSpacingReset: 'letter-spacing-reset',
   letterWidthDown: 'letter-width-down',
   letterWidthUp: 'letter-width-up',
+  letterWidthReset: 'letter-width-reset',
   periodScrollPrev: 'period-scroll-prev',
   periodScrollNext: 'period-scroll-next'
 } as const

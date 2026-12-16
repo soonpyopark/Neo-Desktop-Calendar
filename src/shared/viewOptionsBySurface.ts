@@ -18,6 +18,8 @@ import {
 export const SURFACE_SCOPED_VIEW_OPTION_KEYS = [
   'eventsHidden',
   'completedHidden',
+  'completedShowCheckMark',
+  'completedShowStrikethrough',
   'showWeekNumbers',
   'weekStartsOnSunday',
   'roundedCorners',
@@ -71,7 +73,10 @@ function pickSurfaceOptions(source: Partial<ViewOptions> | null | undefined): Su
       : DEFAULT_ACCENT_COLOR,
     skin: normalizeSkin(s.skin),
     eventsHidden: Boolean(s.eventsHidden),
-    completedHidden: Boolean(s.completedHidden)
+    completedHidden: Boolean(s.completedHidden),
+    // Missing keys default on so completed events stay visually distinct.
+    completedShowCheckMark: s.completedShowCheckMark !== false,
+    completedShowStrikethrough: s.completedShowStrikethrough !== false
   }
 }
 

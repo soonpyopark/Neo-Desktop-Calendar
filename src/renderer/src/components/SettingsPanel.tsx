@@ -1372,7 +1372,7 @@ export function SettingsPanel({
           className={cn(
             'shell-solid-surface settings-panel-shell pointer-events-auto relative z-[1] flex min-h-0 flex-col overflow-hidden',
             isFloating
-              ? 'h-full w-full max-h-full'
+              ? 'h-full w-full max-h-full rounded-xl'
               : 'settings-panel-shell--overlay shadow-[0_8px_28px_rgba(0,0,0,0.18)]'
           )}
           role="dialog"

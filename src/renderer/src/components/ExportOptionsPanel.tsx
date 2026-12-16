@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react'
+import { CloseIcon } from './CalendarHeaderIcons'
 import { InteractionUI } from './InteractionUI'
 import DateInput from './DateInput'
 import { formatExportRangeLabel } from '../../../shared/exportCalendarHelpers.js'
@@ -119,12 +120,13 @@ export function ExportOptionsPanel({
         <InteractionUI
           as="button"
           type="button"
-          className="rounded-full px-2 py-1 text-sm text-gcal-muted hover:bg-gcal-surface-2 hover:text-gcal-body disabled:opacity-50"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-full text-gcal-muted transition-colors hover:bg-gcal-surface-2 hover:text-gcal-heading disabled:opacity-50"
           disabled={busy}
           aria-label="닫기"
+          title="닫기"
           onClick={onClose}
         >
-          ✕
+          <CloseIcon />
         </InteractionUI>
       </div>
 
@@ -353,21 +355,14 @@ export function ExportOptionsPanel({
   }
 
   // Browser / inline: same transparent overlay as search & settings (no dim/blur).
+  // Close via X / cancel / opener toggle only — not backdrop click.
   return (
-    <div
-      className="interaction-ui fixed inset-0 z-[55]"
-      role="presentation"
-      onClick={busy ? undefined : onClose}
-    >
+    <div className="interaction-ui fixed inset-0 z-[55]" role="presentation">
       <div
         className="pointer-events-none fixed inset-0 z-[56] flex items-center justify-center"
         role="presentation"
       >
-        <div
-          className="pointer-events-auto relative z-[1] w-full max-w-[440px] shadow-[0_8px_28px_rgba(0,0,0,0.18)]"
-          onClick={(event) => event.stopPropagation()}
-          onMouseDown={(event) => event.stopPropagation()}
-        >
+        <div className="pointer-events-auto relative z-[1] w-full max-w-[440px] shadow-[0_8px_28px_rgba(0,0,0,0.18)]">
           {body}
         </div>
       </div>

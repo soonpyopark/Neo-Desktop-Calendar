@@ -21,15 +21,20 @@ export type DayHighlightPaletteProps = {
   onRequestClose?: () => void
   compact?: boolean
   className?: string
+  /** Listbox / swatch wording. */
+  label?: string
+  clearLabel?: string
 }
 
-/** 형광펜 palette for the date number — fixed highlighter colors, no custom picker. */
+/** Color swatches for event highlight / underline. */
 export function DayHighlightPalette({
   value,
   onChange,
   onRequestClose,
   compact = false,
-  className
+  className,
+  label = '강조',
+  clearLabel = '강조 지우기'
 }: DayHighlightPaletteProps): ReactElement {
   const selected = (value ?? '').toLowerCase()
   const isCustomSelected = Boolean(
@@ -49,7 +54,7 @@ export function DayHighlightPalette({
         className
       )}
       role="listbox"
-      aria-label="날짜 강조 색상"
+      aria-label={`${label} 색상`}
     >
       {DAY_HIGHLIGHT_PALETTE.map((color) => {
         const isActive = selected === color.toLowerCase()
@@ -62,7 +67,7 @@ export function DayHighlightPalette({
             className={cn('day-color-swatch', isActive && 'active')}
             style={{ backgroundColor: color }}
             title={color}
-            aria-label={`날짜 강조 ${color}`}
+            aria-label={`${label} ${color}`}
             onClick={(e) => {
               e.preventDefault()
               e.stopPropagation()
@@ -76,8 +81,8 @@ export function DayHighlightPalette({
         role="option"
         aria-selected={!value}
         className={cn('day-color-swatch day-color-swatch--clear', !value && 'active')}
-        title="날짜 강조 지우기"
-        aria-label="날짜 강조 지우기"
+        title={clearLabel}
+        aria-label={clearLabel}
         onClick={(e) => {
           e.preventDefault()
           e.stopPropagation()

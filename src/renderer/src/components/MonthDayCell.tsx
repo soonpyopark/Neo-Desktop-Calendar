@@ -43,12 +43,12 @@ export type MonthDayCellProps = {
   tags: TagRecord[]
   selected: boolean
   isKrHoliday: boolean
-  /** Star + underline color before/under the date number. */
-  dayHighlight?: string | null
   eventCapacity: { maxAll: number; maxWithMore: number }
   wrapEventTitles: boolean
   eventsHidden?: boolean
   completedHidden?: boolean
+  completedShowCheckMark?: boolean
+  completedShowStrikethrough?: boolean
   canEdit?: boolean
   tall?: boolean
   /** Calendar-month padding is visually muted except in the four-week view. */
@@ -73,11 +73,12 @@ export function MonthDayCell({
   tags,
   selected,
   isKrHoliday,
-  dayHighlight = null,
   eventCapacity,
   wrapEventTitles,
   eventsHidden = false,
   completedHidden = false,
+  completedShowCheckMark = true,
+  completedShowStrikethrough = true,
   canEdit = true,
   tall = false,
   dimOutsideMonth = true,
@@ -140,8 +141,19 @@ export function MonthDayCell({
   const renderedSegments = eventsHidden
     ? []
     : uiSegments.slice(0, wrapTitles ? candidateCount : visibleCount)
-  // Hide day markers with events — keep the cell surface stable (desktop flash).
-  const displayDayHighlight = eventsHidden ? null : (dayHighlight ?? null)
+  // One star per unique event that has 일정 강조 (event.color) on this day.
+  const highlightColors: string[] = []
+  if (!eventsHidden) {
+    const seen = new Set<string>()
+    for (const segment of uiSegments) {
+      const color = segment.event.color?.trim()
+      if (!color) continue
+      const id = getSeriesId(segment.event) || segment.event.id
+      if (seen.has(id)) continue
+      seen.add(id)
+      highlightColors.push(color)
+    }
+  }
 
   const weekdayClass = cell.weekday === 0 ? 'sunday' : cell.weekday === 6 ? 'saturday' : ''
   const { solar, lunar, lunarDay, solarTerm } = getDayParts(
@@ -176,9 +188,12 @@ export function MonthDayCell({
 
   const bars = renderedSegments.map(({ event, segment, label, continuation, lane }, index) => {
     const cal = calendarsById.get(event.calendarId)
-    const color = cal?.color ?? '#f6bf26'
-    const theme = getCalendarTheme(color)
-    const accent = event.completed ? '#9aa0a6' : (theme.accent ?? theme.base)
+    const eventHighlight = event.color?.trim() || null
+    const eventUnderline = event.underlineColor?.trim() || null
+    const markColor = eventHighlight || cal?.color || '#f6bf26'
+    // Keep 일정 강조 paint/mark even when completed; mute only unmarked completed events.
+    const barTheme = eventHighlight ? getCalendarTheme(eventHighlight) : null
+    const accent = event.completed && !eventHighlight ? '#9aa0a6' : markColor
     const hasLinkOrAttach =
       getEventLinks(event).length > 0 ||
       (Array.isArray(event.attachments) && event.attachments.length > 0)
@@ -204,20 +219,40 @@ export function MonthDayCell({
           segment === 'end' && 'event-bar--end',
           continuation && 'event-bar--continuation',
           event.completed && 'is-completed',
-          overflow && 'event-bar--overflow'
+          event.completed && completedShowStrikethrough && 'is-completed-strike',
+          overflow && 'event-bar--overflow',
+          eventUnderline && 'has-underline'
         )}
         style={
           {
             '--event-lane': Number.isFinite(lane) ? lane : 0,
             '--event-accent': accent,
-            backgroundColor: event.completed ? 'transparent' : theme.bg,
-            color: event.completed ? undefined : theme.text
+            ...(eventUnderline ? { '--event-underline': eventUnderline } : null),
+            ...(barTheme
+              ? {
+                  backgroundColor: barTheme.bg,
+                  // Completed + highlight: keep muted title, still show highlight fill.
+                  ...(event.completed ? null : { color: barTheme.text })
+                }
+              : null)
           } as CSSProperties
         }
         inert={overflow || undefined}
+        onClick={(domEvent) => {
+          domEvent.stopPropagation()
+          if (desktopEmbedded) return
+          if (!gateEdit()) return
+          // Select the day only — event detail opens from search, not the bar.
+          onSelectDay(dayKey)
+        }}
         onDoubleClick={desktopEmbedded ? undefined : handleQuickEditFromControl}
       >
-        <EventAccentGlyph shapeId={event.markerShape} color={accent} variant="bar" />
+        <EventAccentGlyph
+          shapeId={event.markerShape}
+          color={accent}
+          variant="bar"
+          completedCheck={Boolean(event.completed && completedShowCheckMark)}
+        />
         {wrapTitles && label ? (
           <span className="event-title">
             <span className="event-title-text">
@@ -299,7 +334,7 @@ export function MonthDayCell({
         lunarLabel={lunar}
         lunarDay={lunarDay}
         solarTerm={solarTerm}
-        highlight={displayDayHighlight}
+        highlightColors={highlightColors}
       />
 
       <div ref={eventListRef} className={cn('day-events', eventsHidden && 'is-hidden')}>

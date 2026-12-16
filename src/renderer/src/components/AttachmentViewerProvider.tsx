@@ -13,6 +13,7 @@ import type { AttachmentImageEntry } from '../../../shared/ipc'
 import { cn } from '../lib/cn'
 import { openEventAttachment, readEventAttachmentImage } from '../lib/eventAttachments'
 import { openAttachmentViewerPanel } from '../lib/openAttachmentViewerPanel'
+import { CloseIcon } from './CalendarHeaderIcons'
 import { useAppDialog } from './AppDialogProvider'
 import { useImageActionMenu } from './ImageActionMenu'
 import { InteractionUI } from './InteractionUI'
@@ -232,7 +233,7 @@ export function AttachmentImageViewer({
           title="닫기 (Esc)"
           aria-label="닫기"
         >
-          ✕
+          <CloseIcon size={18} />
         </button>
       </div>
       <div

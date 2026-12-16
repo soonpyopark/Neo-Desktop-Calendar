@@ -141,49 +141,25 @@ import {
   ChevronUpIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  DesktopModeIcon,
   DoubleChevronLeftIcon,
   DoubleChevronRightIcon,
-  DensityDownIcon,
-  DensityUpIcon,
-  LetterSpacingDownIcon,
-  LetterSpacingUpIcon,
-  LetterWidthDownIcon,
-  LetterWidthUpIcon,
-  ExportIcon,
-  HelpIcon,
-  HideCompletedCheckIcon,
-  HideEventsEyeIcon,
   MonthViewIcon,
   PortraitPreviewIcon,
-  ResetWindowSizeIcon,
   SearchIcon,
   SettingsIcon,
-  WebBrowserIcon,
   WeekViewIcon,
-  WindowModeIcon,
   YearViewIcon
 } from './CalendarHeaderIcons'
+import { HeaderToolbarMoreMenu } from './HeaderToolbarMoreMenu'
 import { useCalendarStore } from '../hooks/useCalendarStore'
 import { useUndoRedoShortcuts } from '../hooks/useUndoRedoShortcuts'
 import {
-  desktopModeIconBtnClass,
   footerShellClass,
   headerShellClass,
-  iconBtnDisabledClass,
-  navBtnClass,
   periodTitleClass,
-  dayListPreviewIconBtnActiveClass,
-  dayListPreviewIconBtnClass,
-  densityIconBtnClass,
-  softBlueIconBtnActiveClass,
-  softBlueIconBtnClass,
-  softBlueIconBtnMutedClass,
-  softRedIconBtnActiveClass,
-  todayBtnClass,
-  viewModeIconBtnActiveClass,
-  viewModeIconBtnClass,
-  yearNavBtnClass
+  toolbarIconBtnActiveClass,
+  toolbarIconBtnClass,
+  toolbarTextBtnClass
 } from '../lib/headerButtonClasses'
 import { HOLIDAYS_KR_CALENDAR_ID, PRIMARY_CALENDAR_ID } from '../../../shared/calendarDefaults'
 import type { CalendarEvent } from '../../../shared/calendarTypes'
@@ -655,7 +631,7 @@ export function CalendarGrid({
   const chromeRef = useRef<HTMLDivElement | null>(null)
   const periodHeaderRef = useRef<HTMLDivElement | null>(null)
   const periodRowScroll = usePeriodRowScroll(true, periodHeaderRef)
-  const [displayOptionsOpen, setDisplayOptionsOpen] = useState(false)
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
 
   const monthBodyRef = useRef<HTMLDivElement | null>(null)
   const fullMonthBodyRef = useRef<HTMLDivElement | null>(null)
@@ -682,14 +658,66 @@ export function CalendarGrid({
   const inlineOverlays = usesInlineOverlays(mode, embedded)
   const floatingPanels = usesFloatingPanels(mode, embedded)
 
+  /** Inline overlays: one chrome/modal surface at a time (matches floating beforeOpenSlot). */
+  type OverlayKeep = PanelWindowInit['kind'] | 'moreMenu'
+  const dismissSiblingOverlays = useCallback(
+    (keep?: OverlayKeep | OverlayKeep[]): void => {
+      const keepSet = new Set(
+        keep == null ? [] : Array.isArray(keep) ? keep : [keep]
+      )
+      if (!keepSet.has('search')) setSearchOpen(false)
+      if (!keepSet.has('settings')) setSettingsOpen(false)
+      if (!keepSet.has('footerHelp')) setFooterHelpOpen(false)
+      if (!keepSet.has('exportOptions')) setExportOptionsOpen(false)
+      if (!keepSet.has('headerTitleEditor')) setHeaderTitleEditorOpen(false)
+      if (!keepSet.has('dayListPreview')) setDayListPreviewOpen(false)
+      if (!keepSet.has('quickEdit')) setQuickEdit(null)
+      if (!keepSet.has('eventDetail')) {
+        detailFromSearchRef.current = false
+        setEventPopover(null)
+      }
+      if (!keepSet.has('eventEditor')) setEditor(null)
+      if (!keepSet.has('moreMenu')) setMoreMenuOpen(false)
+    },
+    []
+  )
+
+  const openMoreMenu = useCallback(
+    (next: boolean): void => {
+      if (!next) {
+        setMoreMenuOpen(false)
+        return
+      }
+      // Same exclusive rule as search/settings: one chrome surface at a time.
+      dismissSiblingOverlays('moreMenu')
+      if (floatingPanels) {
+        for (const kind of [
+          'search',
+          'settings',
+          'footerHelp',
+          'exportOptions',
+          'headerTitleEditor',
+          'dayListPreview',
+          'quickEdit',
+          'eventDetail',
+          'eventEditor'
+        ] as const) {
+          window.neoCalendar?.closePanelSlot?.(kind)
+        }
+      }
+      setMoreMenuOpen(true)
+    },
+    [dismissSiblingOverlays, floatingPanels]
+  )
+
   const openInlineChromePanel = useCallback((init: PanelWindowInit): void => {
     switch (init.kind) {
       case 'search':
-        setSettingsOpen(false)
+        dismissSiblingOverlays('search')
         setSearchOpen(true)
         break
       case 'settings':
-        setSearchOpen(false)
+        dismissSiblingOverlays('settings')
         setSettingsOpen(true)
         break
       case 'login':
@@ -698,18 +726,25 @@ export function CalendarGrid({
         setLoginOpen(true)
         break
       case 'dayListPreview':
+        dismissSiblingOverlays('dayListPreview')
         setDayListPreviewOpen(true)
         break
       case 'headerTitleEditor':
+        dismissSiblingOverlays('headerTitleEditor')
         setHeaderTitleEditorOpen(true)
         break
       case 'footerHelp':
+        dismissSiblingOverlays('footerHelp')
         setFooterHelpOpen(true)
+        break
+      case 'exportOptions':
+        dismissSiblingOverlays('exportOptions')
+        setExportOptionsOpen(true)
         break
       default:
         break
     }
-  }, [])
+  }, [dismissSiblingOverlays])
 
   const openEmbeddedPanel = useCallback(
     (init: PanelWindowInit, anchorClient?: PanelAnchorRect | null): void => {
@@ -794,6 +829,9 @@ export function CalendarGrid({
 
   const eventsHidden = store.settings.viewOptions.eventsHidden
   const completedHidden = store.settings.viewOptions.completedHidden
+  const completedShowCheckMark = store.settings.viewOptions.completedShowCheckMark !== false
+  const completedShowStrikethrough =
+    store.settings.viewOptions.completedShowStrikethrough !== false
   const headerTitle = normalizeHeaderTitle(store.settings.viewOptions.headerTitle)
   const storedHeaderCollapsed = !headerTitle.enabled
   const [guestHeaderCollapsed, setGuestHeaderCollapsed] = useState(false)
@@ -807,7 +845,6 @@ export function CalendarGrid({
   const showWeekNumbers = store.settings.viewOptions.showWeekNumbers !== false
   const roundedCorners = Boolean(store.settings.viewOptions.roundedCorners)
   const narrowWeekendColumns = Boolean(store.settings.viewOptions.narrowWeekendColumns)
-  const dayHighlights = store.settings.dayHighlights ?? {}
   const weekStartsOn: 0 | 1 =
     settings?.weekStartsOn ?? (store.settings.viewOptions.weekStartsOnSunday === false ? 1 : 0)
 
@@ -842,9 +879,9 @@ export function CalendarGrid({
   const openSearch = useCallback((): void => {
     if (isBrowserNeoCalendarHost() || !floatingPanels) {
       setSearchOpen((open) => {
-        const next = !open
-        if (next) setSettingsOpen(false)
-        return next
+        if (open) return false
+        dismissSiblingOverlays('search')
+        return true
       })
       return
     }
@@ -854,24 +891,30 @@ export function CalendarGrid({
       return
     }
     openEmbeddedPanel({ kind: 'search', eventsHidden })
+    dismissSiblingOverlays('search')
     setSearchOpen(true)
-  }, [eventsHidden, floatingPanels, openEmbeddedPanel, searchOpen])
+  }, [dismissSiblingOverlays, eventsHidden, floatingPanels, openEmbeddedPanel, searchOpen])
 
   const openSettingsPanel = useCallback((): void => {
     if (!requireEdit()) return
-    // Settings closes only via its own X — toolbar gear opens or no-ops when already open.
+    // Same gear again toggles closed; exclusive open closes other chrome via dismissSiblingOverlays.
     if (isBrowserNeoCalendarHost() || !floatingPanels) {
       setSettingsOpen((open) => {
-        if (open) return open
-        setSearchOpen(false)
+        if (open) return false
+        dismissSiblingOverlays('settings')
         return true
       })
       return
     }
-    if (settingsOpen) return
+    if (settingsOpen) {
+      window.neoCalendar.closePanelSlot?.('settings')
+      setSettingsOpen(false)
+      return
+    }
     openEmbeddedPanel({ kind: 'settings' })
+    dismissSiblingOverlays('settings')
     setSettingsOpen(true)
-  }, [floatingPanels, openEmbeddedPanel, requireEdit, settingsOpen])
+  }, [dismissSiblingOverlays, floatingPanels, openEmbeddedPanel, requireEdit, settingsOpen])
 
   const dayViewKey = `${viewMode}:${viewDate.getTime()}:${weekStartsOn}:${compactStartKey ?? 'all'}`
   const dayViewKeyRef = useRef(dayViewKey)
@@ -887,7 +930,10 @@ export function CalendarGrid({
       const rect = el.getBoundingClientRect()
       let { left, right } = rect
       const scroller = periodRowScroll.scrollRef.current
-      if (scroller?.contains(el)) {
+      // Fixed “⋯” flyout lives under the period scroller in the DOM but paints
+      // outside it — do not clip those controls to the scroll viewport.
+      const inMoreFlyout = Boolean(el.closest('.header-toolbar-more-menu'))
+      if (scroller?.contains(el) && !inMoreFlyout) {
         const clip = scroller.getBoundingClientRect()
         left = Math.max(left, clip.left)
         right = Math.min(right, clip.right)
@@ -1070,7 +1116,7 @@ export function CalendarGrid({
 
       const excludeZones = Array.from(
         document.querySelectorAll<HTMLElement>(
-          '[data-shell-chrome="header"], [data-shell-chrome="header-actions"], [data-shell-chrome="period-header"], [data-shell-chrome="footer"], [data-shell-chrome="weekday-header"], .year-month-title'
+          '[data-shell-chrome="header"], [data-shell-chrome="header-actions"], [data-shell-chrome="period-header"], [data-shell-chrome="footer"], [data-shell-chrome="weekday-header"], .year-month-title, .header-toolbar-more-menu'
         )
       ).flatMap((el) => {
         const r = el.getBoundingClientRect()
@@ -1132,7 +1178,7 @@ export function CalendarGrid({
     eventDensity,
     eventLetterSpacing,
     eventLetterWidth,
-    displayOptionsOpen,
+    moreMenuOpen,
     periodRowScroll.canScrollLeft,
     periodRowScroll.canScrollRight,
     webEditUrl,
@@ -1186,7 +1232,11 @@ export function CalendarGrid({
   const openDayListPreview = useCallback((): void => {
     if (!requireEdit()) return
     if (isBrowserNeoCalendarHost() || !floatingPanels) {
-      setDayListPreviewOpen((open) => !open)
+      setDayListPreviewOpen((open) => {
+        if (open) return false
+        dismissSiblingOverlays('dayListPreview')
+        return true
+      })
       return
     }
     // Floating panel: openEmbedded toggles close when already open.
@@ -1196,8 +1246,17 @@ export function CalendarGrid({
       return
     }
     openEmbeddedPanel({ kind: 'dayListPreview', year, month })
+    dismissSiblingOverlays('dayListPreview')
     setDayListPreviewOpen(true)
-  }, [dayListPreviewOpen, floatingPanels, month, openEmbeddedPanel, requireEdit, year])
+  }, [
+    dayListPreviewOpen,
+    dismissSiblingOverlays,
+    floatingPanels,
+    month,
+    openEmbeddedPanel,
+    requireEdit,
+    year
+  ])
 
   // Floating 세로보기 closed via X / Esc — keep toolbar pressed state in sync.
   useEffect(() => {
@@ -1211,17 +1270,38 @@ export function CalendarGrid({
   const openHeaderTitleEditor = useCallback((): void => {
     if (!requireEdit()) return
     if (isBrowserNeoCalendarHost() || !floatingPanels) {
-      setHeaderTitleEditorOpen(true)
+      setHeaderTitleEditorOpen((open) => {
+        if (open) return false
+        dismissSiblingOverlays('headerTitleEditor')
+        return true
+      })
       return
     }
     // Stay WorkerW-embedded — same as search/settings. Do not call focusForTextInput
     // on the main window (that suspends under-icons / unlocks).
+    if (headerTitleEditorOpen) {
+      window.neoCalendar.closePanelSlot?.('headerTitleEditor')
+      setHeaderTitleEditorOpen(false)
+      return
+    }
     openEmbeddedPanel({ kind: 'headerTitleEditor' })
-  }, [floatingPanels, openEmbeddedPanel, requireEdit])
+    dismissSiblingOverlays('headerTitleEditor')
+    setHeaderTitleEditorOpen(true)
+  }, [
+    dismissSiblingOverlays,
+    floatingPanels,
+    headerTitleEditorOpen,
+    openEmbeddedPanel,
+    requireEdit
+  ])
 
   const openFooterHelp = useCallback((): void => {
     if (isBrowserNeoCalendarHost() || !floatingPanels) {
-      setFooterHelpOpen((open) => !open)
+      setFooterHelpOpen((open) => {
+        if (open) return false
+        dismissSiblingOverlays('footerHelp')
+        return true
+      })
       return
     }
     if (footerHelpOpen) {
@@ -1230,8 +1310,9 @@ export function CalendarGrid({
       return
     }
     openEmbeddedPanel({ kind: 'footerHelp' })
+    dismissSiblingOverlays('footerHelp')
     setFooterHelpOpen(true)
-  }, [floatingPanels, footerHelpOpen, openEmbeddedPanel])
+  }, [dismissSiblingOverlays, floatingPanels, footerHelpOpen, openEmbeddedPanel])
 
   useEffect(() => {
     const api = window.neoCalendar
@@ -1765,8 +1846,10 @@ export function CalendarGrid({
         },
         anchorRect
       )
+      dismissSiblingOverlays('quickEdit')
       return
     }
+    dismissSiblingOverlays('quickEdit')
     setInlineFrontPanel('quickEdit')
     setQuickEdit({
       dateKey: cell.dateKey,
@@ -1901,20 +1984,24 @@ export function CalendarGrid({
         ...Array.from(EMBEDDED_FOOTER_HINT_ACTIONS),
         ...Array.from(EMBEDDED_FOOTER_LINK_ACTIONS)
       ])
-      if (!toolbarActionSet.has(action) && !chromeActionSet.has(action)) return
-      if (action === CHROME_TOOLBAR_ACTIONS.editHeaderTitle) {
-        if (chromeRef.current?.querySelector(`[data-toolbar-action="${action}"]`)) {
+      const resolvedAction =
+        action === PERIOD_TOOLBAR_ACTIONS.toggleDisplayOptions
+          ? PERIOD_TOOLBAR_ACTIONS.moreMenu
+          : action
+      if (!toolbarActionSet.has(resolvedAction) && !chromeActionSet.has(resolvedAction)) return
+      if (resolvedAction === CHROME_TOOLBAR_ACTIONS.editHeaderTitle) {
+        if (chromeRef.current?.querySelector(`[data-toolbar-action="${resolvedAction}"]`)) {
           openHeaderTitleEditorRef.current()
         }
         return
       }
-      const yearMonthIndex = parseYearMonthOpenAction(action)
+      const yearMonthIndex = parseYearMonthOpenAction(resolvedAction)
       if (yearMonthIndex != null) {
         goToMonthViewRef.current(yearMonthIndex)
         return
       }
       const btn = document.querySelector<HTMLElement>(
-        `.neo-cal-shell [data-toolbar-action="${action}"]`
+        `.neo-cal-shell [data-toolbar-action="${resolvedAction}"]`
       )
       if (btn instanceof HTMLButtonElement && btn.disabled) return
       btn?.click()
@@ -2086,6 +2173,28 @@ export function CalendarGrid({
     [handleQuickEditEventPatch]
   )
 
+  const handleQuickEditEventHighlightChange = useCallback(
+    (event: CalendarEvent, color: string | null): void => {
+      void handleQuickEditEventPatch(
+        event,
+        { color },
+        '일정 강조를 변경하지 못했습니다.'
+      )
+    },
+    [handleQuickEditEventPatch]
+  )
+
+  const handleQuickEditEventUnderlineChange = useCallback(
+    (event: CalendarEvent, color: string | null): void => {
+      void handleQuickEditEventPatch(
+        event,
+        { underlineColor: color },
+        '일정 밑줄을 변경하지 못했습니다.'
+      )
+    },
+    [handleQuickEditEventPatch]
+  )
+
   const handleQuickEditLinkChange = useCallback(
     (event: CalendarEvent, links: EventLink[]): void => {
       const normalized = normalizeEventLinksArray(links)
@@ -2101,8 +2210,16 @@ export function CalendarGrid({
     [handleQuickEditEventPatch]
   )
 
+  const agentOrigin = agentStatus?.origin?.trim() || null
   useEffect(() => {
     let cancelled = false
+    if (agentOrigin) {
+      setWebEditUrl(agentOrigin.endsWith('/') ? agentOrigin : `${agentOrigin}/`)
+      return () => {
+        cancelled = true
+      }
+    }
+
     const poll = async (): Promise<void> => {
       try {
         const info = await window.neoCalendar.getSyncInfo?.()
@@ -2125,7 +2242,7 @@ export function CalendarGrid({
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [])
+  }, [agentOrigin])
 
   const handleOpenWebEditor = (): void => {
     if (!requireEdit() || !webEditUrl) return
@@ -2245,6 +2362,8 @@ export function CalendarGrid({
         },
         panelAnchor
       )
+      // Keep quickEdit under detail (same as floating beforeOpenSlot).
+      dismissSiblingOverlays(['eventDetail', 'quickEdit'])
       return
     }
     // Browser + unlocked desktop (inline): same title click again closes detail.
@@ -2256,6 +2375,7 @@ export function CalendarGrid({
         return
       }
     }
+    dismissSiblingOverlays(['eventDetail', 'quickEdit'])
     setInlineFrontPanel('eventDetail')
     setEventPopover({
       event,
@@ -2371,12 +2491,14 @@ export function CalendarGrid({
             ? { dateKey: quickEdit.dateKey, anchor: quickEdit.anchorRect }
             : null
       })
+      dismissSiblingOverlays(['eventEditor', 'quickEdit'])
       return
     }
     setEventPopover(null)
     // Keep inline quickEdit mounted so delete-cancel / editor X can return to it.
     setScopeDialog(null)
     setPendingDelete(null)
+    dismissSiblingOverlays(['eventEditor', 'quickEdit'])
 
     if (event) {
       const master = findMasterEvent(event)
@@ -2507,17 +2629,16 @@ export function CalendarGrid({
   const setViewFlag = (patch: {
     eventsHidden?: boolean
     completedHidden?: boolean
+    completedShowCheckMark?: boolean
+    completedShowStrikethrough?: boolean
     eventDensity?: number
     eventLetterSpacing?: number
     eventLetterWidth?: number
   }): void => {
     if (!requireEdit()) return
-    void patchStoreSettings({
-      viewOptions: {
-        ...store.settings.viewOptions,
-        ...patch
-      }
-    }).catch(async (error) => {
+    // Send only the changed keys — full spreads can re-write sibling flags from a
+    // stale projected snapshot and make toggles look stuck.
+    void patchStoreSettings({ viewOptions: { ...patch } }).catch(async (error) => {
       await alert(error instanceof Error ? error.message : '표시 설정을 저장하지 못했습니다.')
     })
   }
@@ -2592,10 +2713,15 @@ export function CalendarGrid({
         referenceDate: exportReferenceDate,
         weekStartsOnSunday: store.settings.viewOptions.weekStartsOnSunday !== false
       })
+      dismissSiblingOverlays('exportOptions')
       setExportOptionsOpen(true)
       return
     }
-    setExportOptionsOpen((open) => !open)
+    setExportOptionsOpen((open) => {
+      if (open) return false
+      dismissSiblingOverlays('exportOptions')
+      return true
+    })
   }
 
   const lunarMonthLabel = useMemo(
@@ -2614,11 +2740,12 @@ export function CalendarGrid({
         tags={store.tags}
         selected={selectedKey === cell.dateKey}
         isKrHoliday={holidayKeys.has(cell.dateKey)}
-        dayHighlight={dayHighlights[cell.dateKey] ?? null}
         eventCapacity={eventCapacity}
         wrapEventTitles={store.settings.viewOptions.wrapEventTitles !== false}
         eventsHidden={eventsHidden}
         completedHidden={completedHidden}
+        completedShowCheckMark={completedShowCheckMark}
+        completedShowStrikethrough={completedShowStrikethrough}
         canEdit={canEdit}
         tall={options?.tall}
         dimOutsideMonth={!fourWeekMonth}
@@ -2852,11 +2979,7 @@ export function CalendarGrid({
           {periodRowScroll.canScrollLeft ? (
             <InteractionUI
               as="button"
-              className={cn(
-                desktopModeIconBtnClass,
-                densityIconBtnClass,
-                'header-period-scroll-btn is-start'
-              )}
+              className={cn(toolbarIconBtnClass, 'header-period-scroll-btn is-start')}
               captureOnHover={captureToolbarOnHover}
               data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.periodScrollPrev}
               aria-label="메뉴 왼쪽으로"
@@ -2876,13 +2999,13 @@ export function CalendarGrid({
             {...periodRowScroll.scrollerProps}
           >
             <div className="header-period-scroll-inner">
-          <div className="period-toolbar-group" role="group" aria-label="보기 모드">
+          <div className="period-toolbar-segment" role="group" aria-label="보기와 날짜">
             {VIEW_MODE_OPTIONS.map(({ value, label, Icon }) => (
               <InteractionUI
                 key={value}
                 as="button"
                 className={cn(
-                  viewMode === value ? viewModeIconBtnActiveClass : viewModeIconBtnClass,
+                  viewMode === value ? toolbarIconBtnActiveClass : toolbarIconBtnClass,
                   !canEdit && LOGIN_MUTED_CLASS
                 )}
                 captureOnHover={captureToolbarOnHover}
@@ -2901,12 +3024,11 @@ export function CalendarGrid({
                 <Icon />
               </InteractionUI>
             ))}
-          </div>
-          <div className="period-toolbar-group" role="group" aria-label="날짜 탐색">
+            <span className="period-toolbar-segment-divider" aria-hidden />
             {viewMode === 'month' && (
               <InteractionUI
                 as="button"
-                className={cn(yearNavBtnClass, !canEdit && LOGIN_MUTED_CLASS)}
+                className={cn(toolbarIconBtnClass, !canEdit && LOGIN_MUTED_CLASS)}
                 captureOnHover={captureToolbarOnHover}
                 data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.prevYear}
                 onClick={() => {
@@ -2921,7 +3043,7 @@ export function CalendarGrid({
             )}
             <InteractionUI
               as="button"
-              className={cn(navBtnClass, !canEdit && LOGIN_MUTED_CLASS)}
+              className={cn(toolbarIconBtnClass, !canEdit && LOGIN_MUTED_CLASS)}
               captureOnHover={captureToolbarOnHover}
               data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.prev}
               onClick={onPrev}
@@ -2931,7 +3053,7 @@ export function CalendarGrid({
               <ChevronLeftIcon />
             </InteractionUI>
 
-            <div className="mx-1 flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
+            <div className="mx-1 flex min-w-0 items-baseline gap-1.5 whitespace-nowrap px-0.5">
               <h1 className={cn(periodTitleClass, fourWeekMonth && 'tabular-nums')} aria-live={fourWeekMonth ? 'polite' : undefined}>
                 {periodTitle}
               </h1>
@@ -2947,7 +3069,7 @@ export function CalendarGrid({
 
             <InteractionUI
               as="button"
-              className={cn(navBtnClass, !canEdit && LOGIN_MUTED_CLASS)}
+              className={cn(toolbarIconBtnClass, !canEdit && LOGIN_MUTED_CLASS)}
               captureOnHover={captureToolbarOnHover}
               data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.next}
               onClick={onNext}
@@ -2959,7 +3081,7 @@ export function CalendarGrid({
             {viewMode === 'month' && (
               <InteractionUI
                 as="button"
-                className={cn(yearNavBtnClass, !canEdit && LOGIN_MUTED_CLASS)}
+                className={cn(toolbarIconBtnClass, !canEdit && LOGIN_MUTED_CLASS)}
                 captureOnHover={captureToolbarOnHover}
                 data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.nextYear}
                 onClick={() => {
@@ -2974,7 +3096,7 @@ export function CalendarGrid({
             )}
             <InteractionUI
               as="button"
-              className={cn(todayBtnClass, !canEdit && LOGIN_MUTED_CLASS)}
+              className={cn(toolbarTextBtnClass, !canEdit && LOGIN_MUTED_CLASS)}
               captureOnHover={captureToolbarOnHover}
               data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.today}
               aria-label="오늘"
@@ -2984,30 +3106,21 @@ export function CalendarGrid({
               오늘
             </InteractionUI>
           </div>
-          <div className="period-toolbar-group">
+          <div className="period-toolbar-group" role="group" aria-label="자주 쓰는 도구">
             <InteractionUI
               as="button"
               className={cn(
-                desktopModeIconBtnClass,
-                softBlueIconBtnClass,
-                searchOpen && softBlueIconBtnActiveClass,
-                (!canEdit || settingsOpen) && LOGIN_MUTED_CLASS
+                toolbarIconBtnClass,
+                searchOpen && toolbarIconBtnActiveClass,
+                !canEdit && LOGIN_MUTED_CLASS
               )}
               captureOnHover={captureToolbarOnHover}
               data-toolbar-action={CHROME_TOOLBAR_ACTIONS.search}
               aria-label="검색"
               aria-pressed={searchOpen}
-              title={
-                !canEdit
-                  ? LOGIN_REQUIRED_TITLE
-                  : settingsOpen
-                    ? '설정을 닫은 후 검색할 수 있습니다'
-                    : '검색'
-              }
-              disabled={canEdit ? settingsOpen : false}
+              title={!canEdit ? LOGIN_REQUIRED_TITLE : '검색'}
               onClick={() => {
                 if (!requireEdit()) return
-                if (settingsOpen) return
                 openSearch()
               }}
             >
@@ -3016,9 +3129,8 @@ export function CalendarGrid({
             <InteractionUI
               as="button"
               className={cn(
-                desktopModeIconBtnClass,
-                dayListPreviewIconBtnClass,
-                dayListPreviewOpen && dayListPreviewIconBtnActiveClass,
+                toolbarIconBtnClass,
+                dayListPreviewOpen && toolbarIconBtnActiveClass,
                 !canEdit && LOGIN_MUTED_CLASS
               )}
               captureOnHover={captureToolbarOnHover}
@@ -3030,357 +3142,97 @@ export function CalendarGrid({
             >
               <PortraitPreviewIcon />
             </InteractionUI>
-          </div>
-          <div className="period-toolbar-group" role="group" aria-label="일정 표시">
             <InteractionUI
               as="button"
               className={cn(
-                desktopModeIconBtnClass,
-                softBlueIconBtnClass,
-                (!canEdit || !webEditUrl) && LOGIN_MUTED_CLASS
-              )}
-              captureOnHover={captureToolbarOnHover}
-              data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.webEditor}
-              onClick={handleOpenWebEditor}
-              aria-label="브라우저에서 편집"
-              title={
-                !canEdit
-                  ? LOGIN_REQUIRED_TITLE
-                  : webEditUrl
-                    ? `브라우저에서 편집 (${webEditUrl})`
-                    : '로컬 웹 서버가 꺼져 있습니다 (.env의 PORT 확인)'
-              }
-              disabled={canEdit && !webEditUrl}
-            >
-              <WebBrowserIcon />
-            </InteractionUI>
-            <InteractionUI
-              as="button"
-              className={cn(
-                desktopModeIconBtnClass,
-                softBlueIconBtnClass,
-                eventsHidden && softRedIconBtnActiveClass,
+                toolbarIconBtnClass,
+                settingsOpen && toolbarIconBtnActiveClass,
                 !canEdit && LOGIN_MUTED_CLASS
-              )}
-              captureOnHover={captureToolbarOnHover}
-              data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.toggleEvents}
-              onClick={() => setViewFlag({ eventsHidden: !eventsHidden })}
-              aria-label={eventsHidden ? '모든 일정 보이기' : '모든 일정 숨기기'}
-              aria-pressed={eventsHidden}
-              title={
-                !canEdit
-                  ? LOGIN_REQUIRED_TITLE
-                  : eventsHidden
-                    ? '일정 다시 보이기'
-                    : '모든 일정 숨기기'
-              }
-            >
-              <HideEventsEyeIcon open={!eventsHidden} />
-            </InteractionUI>
-            <InteractionUI
-              as="button"
-              className={cn(
-                desktopModeIconBtnClass,
-                softBlueIconBtnClass,
-                completedHidden && softRedIconBtnActiveClass,
-                !canEdit && LOGIN_MUTED_CLASS
-              )}
-              captureOnHover={captureToolbarOnHover}
-              data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.toggleCompleted}
-              onClick={() => setViewFlag({ completedHidden: !completedHidden })}
-              aria-label={completedHidden ? '완료 일정 보이기' : '완료 일정 숨기기'}
-              aria-pressed={completedHidden}
-              title={
-                !canEdit
-                  ? LOGIN_REQUIRED_TITLE
-                  : completedHidden
-                    ? '완료된 일정 다시 보이기'
-                    : '완료된 일정만 숨기기'
-              }
-            >
-              <HideCompletedCheckIcon checked={completedHidden} />
-            </InteractionUI>
-          </div>
-          <div
-            className={cn('period-toolbar-group period-toolbar-display', displayOptionsOpen && 'is-expanded')}
-            role="group"
-            aria-label="표시 옵션"
-          >
-            <InteractionUI
-              as="button"
-              type="button"
-              className="period-toolbar-display-toggle h-7 shrink-0 items-center gap-1 rounded px-2 text-xs font-medium"
-              captureOnHover={captureToolbarOnHover}
-              data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.toggleDisplayOptions}
-              aria-controls="period-toolbar-display-options"
-              aria-expanded={displayOptionsOpen}
-              onClick={() => setDisplayOptionsOpen((open) => !open)}
-            >
-              표시 옵션 {displayOptionsOpen ? <ChevronUpIcon /> : <ChevronDownIcon />}
-            </InteractionUI>
-            <div className="period-toolbar-display-options" id="period-toolbar-display-options">
-            <InteractionUI
-              as="button"
-              className={cn(
-                desktopModeIconBtnClass,
-                densityIconBtnClass,
-                iconBtnDisabledClass,
-                !canEdit && LOGIN_MUTED_CLASS
-              )}
-              captureOnHover={captureToolbarOnHover}
-              data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.densityDown}
-              onClick={() => adjustEventDensity(-EVENT_DENSITY_STEP)}
-              disabled={!canEdit || eventDensity <= EVENT_DENSITY_MIN}
-              aria-label="일정 글자·막대 작게 (더 많이 표시)"
-              title={
-                !canEdit
-                  ? LOGIN_REQUIRED_TITLE
-                  : `일정 작게 (${eventDensity.toFixed(1)}) — 칸에 더 많이 표시`
-              }
-            >
-              <DensityDownIcon />
-            </InteractionUI>
-            <InteractionUI
-              as="button"
-              className={cn(
-                desktopModeIconBtnClass,
-                densityIconBtnClass,
-                iconBtnDisabledClass,
-                !canEdit && LOGIN_MUTED_CLASS
-              )}
-              captureOnHover={captureToolbarOnHover}
-              data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.densityUp}
-              onClick={() => adjustEventDensity(EVENT_DENSITY_STEP)}
-              disabled={!canEdit || eventDensity >= EVENT_DENSITY_MAX}
-              aria-label="일정 글자·막대 크게"
-              title={
-                !canEdit
-                  ? LOGIN_REQUIRED_TITLE
-                  : `일정 크게 (${eventDensity.toFixed(1)}) — 가독성 우선`
-              }
-            >
-              <DensityUpIcon />
-            </InteractionUI>
-            <InteractionUI
-              as="button"
-              className={cn(
-                desktopModeIconBtnClass,
-                densityIconBtnClass,
-                iconBtnDisabledClass,
-                !canEdit && LOGIN_MUTED_CLASS
-              )}
-              captureOnHover={captureToolbarOnHover}
-              data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.letterWidthDown}
-              onClick={() => adjustEventLetterWidth(-EVENT_LETTER_WIDTH_STEP)}
-              disabled={!canEdit || eventLetterWidth <= EVENT_LETTER_WIDTH_MIN}
-              aria-label="일정 글자 너비 좁히기"
-              title={
-                !canEdit
-                  ? LOGIN_REQUIRED_TITLE
-                  : `글자 너비 좁히기 (${eventLetterWidth.toFixed(2)})`
-              }
-            >
-              <LetterWidthDownIcon />
-            </InteractionUI>
-            <InteractionUI
-              as="button"
-              className={cn(
-                desktopModeIconBtnClass,
-                densityIconBtnClass,
-                iconBtnDisabledClass,
-                !canEdit && LOGIN_MUTED_CLASS
-              )}
-              captureOnHover={captureToolbarOnHover}
-              data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.letterWidthUp}
-              onClick={() => adjustEventLetterWidth(EVENT_LETTER_WIDTH_STEP)}
-              disabled={!canEdit || eventLetterWidth >= EVENT_LETTER_WIDTH_MAX}
-              aria-label="일정 글자 너비 넓히기"
-              title={
-                !canEdit
-                  ? LOGIN_REQUIRED_TITLE
-                  : `글자 너비 넓히기 (${eventLetterWidth.toFixed(2)})`
-              }
-            >
-              <LetterWidthUpIcon />
-            </InteractionUI>
-            <InteractionUI
-              as="button"
-              className={cn(
-                desktopModeIconBtnClass,
-                densityIconBtnClass,
-                iconBtnDisabledClass,
-                !canEdit && LOGIN_MUTED_CLASS
-              )}
-              captureOnHover={captureToolbarOnHover}
-              data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.letterSpacingDown}
-              onClick={() => adjustEventLetterSpacing(-EVENT_LETTER_SPACING_STEP)}
-              disabled={!canEdit || eventLetterSpacing <= EVENT_LETTER_SPACING_MIN}
-              aria-label="일정 자간 좁히기"
-              title={
-                !canEdit
-                  ? LOGIN_REQUIRED_TITLE
-                  : `자간 좁히기 (${eventLetterSpacing.toFixed(2)}em)`
-              }
-            >
-              <LetterSpacingDownIcon />
-            </InteractionUI>
-            <InteractionUI
-              as="button"
-              className={cn(
-                desktopModeIconBtnClass,
-                densityIconBtnClass,
-                iconBtnDisabledClass,
-                !canEdit && LOGIN_MUTED_CLASS
-              )}
-              captureOnHover={captureToolbarOnHover}
-              data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.letterSpacingUp}
-              onClick={() => adjustEventLetterSpacing(EVENT_LETTER_SPACING_STEP)}
-              disabled={!canEdit || eventLetterSpacing >= EVENT_LETTER_SPACING_MAX}
-              aria-label="일정 자간 넓히기"
-              title={
-                !canEdit
-                  ? LOGIN_REQUIRED_TITLE
-                  : `자간 넓히기 (${eventLetterSpacing.toFixed(2)}em)`
-              }
-            >
-              <LetterSpacingUpIcon />
-            </InteractionUI>
-            </div>
-          </div>
-          <div className="period-toolbar-group" role="group" aria-label="도구 및 창 모드">
-            <InteractionUI
-              as="button"
-              className={cn(
-                desktopModeIconBtnClass,
-                densityIconBtnClass,
-                iconBtnDisabledClass,
-                (!canEdit || exporting || settingsOpen || searchOpen) && LOGIN_MUTED_CLASS
-              )}
-              captureOnHover={captureToolbarOnHover}
-              data-toolbar-action={CHROME_TOOLBAR_ACTIONS.export}
-              aria-label="내려받기"
-              aria-pressed={exportOptionsOpen}
-              title={!canEdit ? LOGIN_REQUIRED_TITLE : '내려받기'}
-              disabled={canEdit ? exporting || settingsOpen || searchOpen : false}
-              onClick={() => {
-                if (!requireEdit()) return
-                handleOpenExport()
-              }}
-            >
-              <ExportIcon />
-            </InteractionUI>
-            <InteractionUI
-              as="button"
-              className={cn(
-                desktopModeIconBtnClass,
-                densityIconBtnClass,
-                (!canEdit || searchOpen) && LOGIN_MUTED_CLASS
               )}
               captureOnHover={captureToolbarOnHover}
               data-toolbar-action={CHROME_TOOLBAR_ACTIONS.settings}
               aria-label="설정"
               aria-pressed={settingsOpen}
-              title={
-                !canEdit
-                  ? LOGIN_REQUIRED_TITLE
-                  : searchOpen
-                    ? '검색을 닫은 후 설정할 수 있습니다'
-                    : '설정'
-              }
-              disabled={canEdit ? searchOpen : false}
+              title={!canEdit ? LOGIN_REQUIRED_TITLE : '설정'}
               onClick={openSettingsPanel}
             >
               <SettingsIcon />
             </InteractionUI>
-            <InteractionUI
-              as="button"
-              className={cn(desktopModeIconBtnClass, densityIconBtnClass)}
+            <HeaderToolbarMoreMenu
+              open={moreMenuOpen}
+              onOpenChange={openMoreMenu}
+              onMenuLaidOut={() => publishHitZonesRef.current?.()}
               captureOnHover={captureToolbarOnHover}
-              data-toolbar-action={CHROME_TOOLBAR_ACTIONS.footerHelp}
-              aria-label="도움말"
-              aria-pressed={footerHelpOpen}
-              title="도움말 — 모든 푸터 힌트"
-              onClick={openFooterHelp}
-            >
-              <HelpIcon />
-            </InteractionUI>
-            {supportsDesktopEmbed ? (
-              <InteractionUI
-                as="button"
-                className={cn(
-                  desktopModeIconBtnClass,
-                  densityIconBtnClass,
-                  iconBtnDisabledClass,
-                  mode === 'desktop' && softBlueIconBtnMutedClass
-                )}
-                captureOnHover={captureToolbarOnHover}
-                data-toolbar-action={CHROME_TOOLBAR_ACTIONS.enterDesktop}
-                aria-label="바탕화면모드"
-                aria-pressed={mode === 'desktop'}
-                title={
-                  mode === 'desktop'
-                    ? embedded ? '바탕화면 모드 — 아이콘 아래' : '바탕화면 모드 — 고정 대기 중'
-                    : !switchReady
-                      ? '잠시만 기다려 주세요'
-                      : '바탕화면에 고정 (아이콘 아래로 들어감)'
-                }
-                disabled={modeBusy || mode === 'desktop' || !switchReady}
-                onClick={() => {
-                  if (!switchReady || modeBusy) return
-                  void enterDesktop()
-                }}
-              >
-                <DesktopModeIcon />
-              </InteractionUI>
-            ) : null}
-            <InteractionUI
-              as="button"
-              className={cn(
-                desktopModeIconBtnClass,
-                densityIconBtnClass,
-                iconBtnDisabledClass,
-                mode === 'window' && softBlueIconBtnMutedClass
-              )}
-              captureOnHover={captureToolbarOnHover}
-              data-toolbar-action={CHROME_TOOLBAR_ACTIONS.enterWindow}
-              aria-label="창모드"
-              aria-pressed={mode === 'window'}
-              title={!switchReady ? '잠시만 기다려 주세요' : '창 모드 — 이동·크기조절 가능'}
-              disabled={modeBusy || mode === 'window' || !switchReady}
-              onClick={() => {
-                if (!switchReady || modeBusy) return
+              canEdit={canEdit}
+              requireEdit={requireEdit}
+              eventsHidden={eventsHidden}
+              completedHidden={completedHidden}
+              completedShowCheckMark={completedShowCheckMark}
+              completedShowStrikethrough={completedShowStrikethrough}
+              onToggleEvents={() => setViewFlag({ eventsHidden: !eventsHidden })}
+              onToggleCompleted={() => setViewFlag({ completedHidden: !completedHidden })}
+              onToggleCompletedShowCheckMark={() =>
+                setViewFlag({ completedShowCheckMark: !completedShowCheckMark })
+              }
+              onToggleCompletedShowStrikethrough={() =>
+                setViewFlag({ completedShowStrikethrough: !completedShowStrikethrough })
+              }
+              webEditUrl={webEditUrl}
+              webEditIsAgent={Boolean(agentStatus?.origin)}
+              onOpenWebEditor={handleOpenWebEditor}
+              eventDensity={eventDensity}
+              eventLetterWidth={eventLetterWidth}
+              eventLetterSpacing={eventLetterSpacing}
+              densityMin={EVENT_DENSITY_MIN}
+              densityMax={EVENT_DENSITY_MAX}
+              letterWidthMin={EVENT_LETTER_WIDTH_MIN}
+              letterWidthMax={EVENT_LETTER_WIDTH_MAX}
+              letterSpacingMin={EVENT_LETTER_SPACING_MIN}
+              letterSpacingMax={EVENT_LETTER_SPACING_MAX}
+              onDensityDown={() => adjustEventDensity(-EVENT_DENSITY_STEP)}
+              onDensityUp={() => adjustEventDensity(EVENT_DENSITY_STEP)}
+              onDensityReset={() =>
+                setViewFlag({ eventDensity: DEFAULT_EVENT_TEXT_OPTIONS.eventDensity })
+              }
+              onLetterWidthDown={() => adjustEventLetterWidth(-EVENT_LETTER_WIDTH_STEP)}
+              onLetterWidthUp={() => adjustEventLetterWidth(EVENT_LETTER_WIDTH_STEP)}
+              onLetterWidthReset={() =>
+                setViewFlag({ eventLetterWidth: DEFAULT_EVENT_TEXT_OPTIONS.eventLetterWidth })
+              }
+              onLetterSpacingDown={() => adjustEventLetterSpacing(-EVENT_LETTER_SPACING_STEP)}
+              onLetterSpacingUp={() => adjustEventLetterSpacing(EVENT_LETTER_SPACING_STEP)}
+              onLetterSpacingReset={() =>
+                setViewFlag({
+                  eventLetterSpacing: DEFAULT_EVENT_TEXT_OPTIONS.eventLetterSpacing
+                })
+              }
+              exporting={exporting}
+              settingsOpen={settingsOpen}
+              searchOpen={searchOpen}
+              exportOptionsOpen={exportOptionsOpen}
+              onOpenExport={handleOpenExport}
+              footerHelpOpen={footerHelpOpen}
+              onOpenFooterHelp={openFooterHelp}
+              supportsDesktopEmbed={supportsDesktopEmbed}
+              mode={mode}
+              modeBusy={modeBusy}
+              switchReady={switchReady}
+              embedded={embedded}
+              onEnterDesktop={() => {
+                void enterDesktop()
+              }}
+              onEnterWindow={() => {
                 void enterWindow()
               }}
-            >
-              <WindowModeIcon />
-            </InteractionUI>
-            {isBrowserHost || window.neoCalendar?.resetWindowSize ? (
-              <InteractionUI
-                as="button"
-                className={cn(desktopModeIconBtnClass, densityIconBtnClass, iconBtnDisabledClass)}
-                captureOnHover={captureToolbarOnHover}
-                data-toolbar-action={CHROME_TOOLBAR_ACTIONS.resetWindowSize}
-                aria-label={isBrowserHost ? '글자 모양 초기화' : '크기 초기화'}
-                title={
-                  isBrowserHost
-                    ? canEdit
-                      ? '일정 글자 크기·자간·장평을 기본값으로 초기화'
-                      : LOGIN_REQUIRED_TITLE
-                    : '달력 크기와 일정 글자 크기·자간·장평을 기본값으로 초기화'
-                }
-                disabled={modeBusy || !canResetAppearance}
-                onClick={() => void resetAppearance()}
-              >
-                <ResetWindowSizeIcon />
-              </InteractionUI>
-            ) : null}
+              isBrowserHost={isBrowserHost}
+              canResetAppearance={canResetAppearance}
+              onResetAppearance={() => {
+                void resetAppearance()
+              }}
+            />
             <InteractionUI
               as="button"
-              className={cn(
-                desktopModeIconBtnClass,
-                dayListPreviewIconBtnClass,
-                headerCollapsed && dayListPreviewIconBtnActiveClass
-              )}
+              className={cn(toolbarIconBtnClass, headerCollapsed && toolbarIconBtnActiveClass)}
               captureOnHover={captureToolbarOnHover}
               data-toolbar-action={CHROME_TOOLBAR_ACTIONS.toggleHeader}
               aria-label={headerCollapsed ? '헤더 펼치기' : '헤더 접기'}
@@ -3396,11 +3248,7 @@ export function CalendarGrid({
           {periodRowScroll.canScrollRight ? (
             <InteractionUI
               as="button"
-              className={cn(
-                desktopModeIconBtnClass,
-                densityIconBtnClass,
-                'header-period-scroll-btn is-end'
-              )}
+              className={cn(toolbarIconBtnClass, 'header-period-scroll-btn is-end')}
               captureOnHover={captureToolbarOnHover}
               data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.periodScrollNext}
               aria-label="메뉴 오른쪽으로"
@@ -3772,7 +3620,6 @@ export function CalendarGrid({
           events={eventsHidden ? [] : visibleEvents}
           calendars={store.calendars}
           tags={store.tags}
-          dayHighlight={dayHighlights[quickEdit.dateKey] ?? null}
           anchorRect={quickEdit.anchorRect}
           canEdit={canEdit}
           expandBody={viewMode === 'month'}
@@ -3780,6 +3627,8 @@ export function CalendarGrid({
           eventDensity={eventDensity}
           eventLetterSpacing={eventLetterSpacing}
           eventLetterWidth={eventLetterWidth}
+          completedShowCheckMark={completedShowCheckMark}
+          completedShowStrikethrough={completedShowStrikethrough}
           zIndex={inlineQuickEditZ}
           onRaise={() => setInlineFrontPanel('quickEdit')}
           onDismissEventDetail={clearEventDetail}
@@ -3805,15 +3654,11 @@ export function CalendarGrid({
           onDeleteEvent={(event) => {
             void handleQuickEditDeleteEvent(event)
           }}
-          onDayHighlightChange={(color) => {
-            const next = { ...dayHighlights }
-            if (!color) delete next[quickEdit.dateKey]
-            else next[quickEdit.dateKey] = color
-            void patchStoreSettings({ dayHighlights: next })
-          }}
           onEventCalendarChange={handleQuickEditCalendarChange}
           onEventTagChange={handleQuickEditTagChange}
           onEventMarkerShapeChange={handleQuickEditMarkerShapeChange}
+          onEventHighlightChange={handleQuickEditEventHighlightChange}
+          onEventUnderlineChange={handleQuickEditEventUnderlineChange}
           onEventLinkChange={handleQuickEditLinkChange}
           onShiftEvent={async (event, deltaDays) => {
             if (!requireEdit() || shiftingEvent) return
