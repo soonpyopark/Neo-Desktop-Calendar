@@ -28,7 +28,8 @@ export function isProtectedCalendarId(id: string): boolean {
 
 /** First-run / factory Neo chrome opacity (settings sliders + CSS vars). */
 export const DEFAULT_HEADER_OPACITY = 1
-export const DEFAULT_SHELL_OPACITY = 1
+/** Slightly open shell so wallpaper peeks through without full glass blur. */
+export const DEFAULT_SHELL_OPACITY = 0.88
 
 /** Older factory pairs that should be upgraded to the current defaults. */
 const LEGACY_FACTORY_OPACITY_PAIRS: ReadonlyArray<{ header: number; shell: number }> = [
