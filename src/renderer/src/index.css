@@ -1414,17 +1414,70 @@ textarea {
  * hi = 좌상단 흰 광택, lo = 우하단 포인트 색 번짐. 색 위에 얹는 background-image 만 사용
  * (배경색·투명도·레이아웃 불변).
  */
-.neo-cal-shell.is-soft-style {
+.neo-cal-shell.is-soft-style,
+.day-list-preview-shell.is-soft-style {
   --soft-g-hi: 22%;
   --soft-g-lo: 5%;
   --soft-g-pink: 4%;
 }
 
 /* 다크: 어두운 배경 위의 흰 광택·색 번짐은 더 진해 보이므로 더 연하게 */
-.dark .neo-cal-shell.is-soft-style {
+.dark .neo-cal-shell.is-soft-style,
+.dark .day-list-preview-shell.is-soft-style {
   --soft-g-hi: 7%;
   --soft-g-lo: 2.5%;
   --soft-g-pink: 2%;
+}
+
+/* 세로보기: 헤더 · 표 머리글 · 날짜/내용 칸에 월간과 같은 그라데이션 */
+.day-list-preview-shell.is-soft-style .day-list-preview-header {
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--gcal-blue) var(--soft-g-lo, 0%), transparent) 0%,
+    transparent 50%,
+    color-mix(in srgb, #ff8fb1 var(--soft-g-pink, 0%), transparent) 100%
+  );
+}
+
+.day-list-preview-shell.is-soft-style .day-list-preview-row--head {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--gcal-blue) calc(var(--soft-g-lo, 0%) * 1.4), transparent) 0%,
+    transparent 100%
+  );
+}
+
+.day-list-preview-shell.is-soft-style .day-list-preview-date,
+.day-list-preview-shell.is-soft-style .day-list-preview-row:not(.day-list-preview-row--head) > .day-list-preview-content {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, #fff var(--soft-g-hi, 0%), transparent) 0%,
+    transparent 52%,
+    color-mix(in srgb, var(--gcal-blue) var(--soft-g-lo, 0%), transparent) 100%
+  );
+}
+
+.day-list-preview-shell.is-soft-style .day-list-preview-date.is-sunday {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, #fff var(--soft-g-hi, 0%), transparent) 0%,
+    transparent 50%,
+    color-mix(in srgb, var(--gcal-sunday) var(--soft-g-lo, 0%), transparent) 100%
+  );
+}
+
+.day-list-preview-shell.is-soft-style .day-list-preview-date.is-saturday {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, #fff var(--soft-g-hi, 0%), transparent) 0%,
+    transparent 50%,
+    color-mix(in srgb, var(--gcal-saturday) var(--soft-g-lo, 0%), transparent) 100%
+  );
+}
+
+.day-list-preview-shell.is-soft-style .day-list-preview-row--head > .day-list-preview-date,
+.day-list-preview-shell.is-soft-style .day-list-preview-row--head > .day-list-preview-content {
+  background-image: none;
 }
 
 /* 연간 보기 월 카드: 날짜칸과 같은 대각선 광택 → 포인트 색 (현재 달은 배경색 위에 얹힘) */

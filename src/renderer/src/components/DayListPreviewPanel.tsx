@@ -883,6 +883,7 @@ export function DayListPreviewPanel({
         <div
           className={cn(
             'day-list-preview-shell interaction-ui pointer-events-auto relative z-[1] flex min-h-0 flex-col overflow-hidden rounded-xl',
+            store.settings.viewOptions.softStyle !== false && 'is-soft-style',
             isFloating
               ? 'h-full max-h-full w-full'
               : 'h-[80%] max-h-[80%] w-full max-w-[1024px] shadow-[0_8px_28px_rgba(0,0,0,0.18)]'
