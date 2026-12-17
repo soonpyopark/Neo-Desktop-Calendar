@@ -84,7 +84,7 @@ export const DEFAULT_SKIN_LIGHT: Record<SkinTokenKey, string> = {
   sundayFill: mixHex(SUNDAY_INK, LIGHT_PAPER, 0.12),
   headerFill: LIGHT_PAPER,
   footerFill: LIGHT_PAPER,
-  gridLine: '#b6bbc0'
+  gridLine: '#4a4d4f'
 }
 
 export const DEFAULT_SKIN_DARK: Record<SkinTokenKey, string> = {

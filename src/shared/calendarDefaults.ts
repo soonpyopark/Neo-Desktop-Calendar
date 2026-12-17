@@ -121,6 +121,7 @@ export function createDefaultSettings(): StoreSettings {
       dayListSortDesc: true,
       wrapEventTitles: true,
       narrowWeekendColumns: true,
+      softStyle: true,
       ...DEFAULT_EVENT_TEXT_OPTIONS,
       colorScheme: 'light',
       accentColor: DEFAULT_ACCENT_COLOR,

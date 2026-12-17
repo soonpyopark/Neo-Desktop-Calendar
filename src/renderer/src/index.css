@@ -46,7 +46,7 @@
   --gcal-completed-text: #909499;
   --gcal-border: #dadce0;
   --gcal-border-light: #e8eaed;
-  --gcal-grid-line: #b6bbc0;
+  --gcal-grid-line: #4a4d4f;
   --gcal-blue: #795548;
   --gcal-blue-soft: #efebe9;
   --gcal-blue-dark: #573d34;
@@ -340,16 +340,61 @@ textarea {
   white-space: nowrap;
 }
 
-.app-chrome-header-title-slot {
-  grid-row: 1 / 2;
-  grid-column: 1 / -1;
+/* Logged-in window controls: [–] minimize-to-tray, [X] logout (digits while confirming). */
+.app-chrome-layout .app-chrome-auth {
+  gap: 2px;
 }
 
-/* Keep the brand and controls visible on tablet-sized calendar shells. */
-@container (max-width: 1024px) {
-  .app-chrome-header-title-slot {
-    display: none;
-  }
+.app-chrome-layout .app-chrome-auth .app-chrome-close,
+.app-chrome-layout .app-chrome-auth .app-chrome-minimize {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--gcal-muted);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.app-chrome-layout .app-chrome-auth .app-chrome-close:hover:not(:disabled),
+.app-chrome-layout .app-chrome-auth .app-chrome-minimize:hover:not(:disabled) {
+  background: var(--gcal-surface-2);
+  color: var(--gcal-heading);
+}
+
+.app-chrome-layout .app-chrome-auth .app-chrome-minimize.is-armed {
+  background: color-mix(in srgb, var(--gcal-blue) 14%, transparent);
+  color: var(--gcal-blue);
+}
+
+.app-chrome-layout .app-chrome-auth .app-chrome-close.is-armed {
+  background: color-mix(in srgb, var(--gcal-sunday) 14%, transparent);
+  color: var(--gcal-sunday);
+}
+
+.app-chrome-layout .app-chrome-auth .app-chrome-minimize:disabled,
+.app-chrome-layout .app-chrome-auth .app-chrome-close:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Expanded header only: the calendar title is its own row above the one-line set. */
+.app-chrome-header-title-slot {
+  grid-area: title;
+  min-width: 0;
+  padding-bottom: 0.125rem;
 }
 
 .neo-mdc-chrome.is-window-mode .app-chrome-drag {
@@ -357,26 +402,33 @@ textarea {
   min-height: 36px;
 }
 
-.is-header-collapsed > .neo-mdc-chrome[data-shell-chrome='header'] {
+.neo-cal-shell > .neo-mdc-chrome[data-shell-chrome='header'] {
   padding-block: 0.25rem;
 }
 
 /*
- * Collapsed: brand + period + auth share one full-width track so the period
- * toolbar keeps the same horizontal center as the expanded (period spans all)
- * layout. Brand/auth sit on the sides above the toolbar.
+ * One-line set (always): brand + period + auth share one full-width track so the
+ * period toolbar keeps its horizontal center; brand/auth sit on the sides.
+ * Expanded header adds the calendar-title row above this set (`:has(title slot)`).
  */
-.is-header-collapsed .app-chrome-layout {
+.app-chrome-layout {
   grid-template: 'stack' auto / minmax(0, 1fr);
 }
 
-.is-header-collapsed .app-chrome-brand,
-.is-header-collapsed .app-chrome-auth,
-.is-header-collapsed .header-period-row {
+.app-chrome-layout:has(> .app-chrome-header-title-slot) {
+  grid-template:
+    'title' auto
+    'stack' auto / minmax(0, 1fr);
+}
+
+/* `.app-chrome-layout` prefix: must beat the later `.header-period-row { grid-area: period }`. */
+.app-chrome-layout .app-chrome-brand,
+.app-chrome-layout .app-chrome-auth,
+.app-chrome-layout .header-period-row {
   grid-area: stack;
 }
 
-.is-header-collapsed .app-chrome-brand {
+.app-chrome-layout .app-chrome-brand {
   z-index: 2;
   min-height: 0;
   justify-self: start;
@@ -384,54 +436,61 @@ textarea {
   max-width: min(36%, 14rem);
 }
 
-.is-header-collapsed .app-chrome-auth {
+.app-chrome-layout .app-chrome-auth {
   z-index: 2;
   justify-self: end;
   align-self: center;
 }
 
-.is-header-collapsed .header-period-row {
+.app-chrome-layout .header-period-row {
   z-index: 1;
   justify-self: stretch;
   width: 100%;
 }
 
-.is-header-collapsed .app-chrome-brand-label {
+.app-chrome-brand-label {
   font-size: clamp(0.75rem, 3.8cqi, 1.125rem);
 }
 
-.is-header-collapsed .app-chrome-auth button {
+.app-chrome-auth button {
   height: 1.75rem;
 }
 
 /* Very narrow: stack brand/auth above period so they do not cover the toolbar. */
 @container (max-width: 425px) {
-  .is-header-collapsed .app-chrome-layout {
+  .app-chrome-layout {
     grid-template:
       'brand auth' auto
       'period period' auto / minmax(0, 1fr) auto;
   }
 
-  .is-header-collapsed .app-chrome-brand,
-  .is-header-collapsed .app-chrome-auth,
-  .is-header-collapsed .header-period-row {
+  .app-chrome-layout:has(> .app-chrome-header-title-slot) {
+    grid-template:
+      'title title' auto
+      'brand auth' auto
+      'period period' auto / minmax(0, 1fr) auto;
+  }
+
+  .app-chrome-layout .app-chrome-brand,
+  .app-chrome-layout .app-chrome-auth,
+  .app-chrome-layout .header-period-row {
     grid-area: auto;
   }
 
-  .is-header-collapsed .app-chrome-brand {
+  .app-chrome-layout .app-chrome-brand {
     grid-area: brand;
     max-width: none;
   }
 
-  .is-header-collapsed .app-chrome-auth {
+  .app-chrome-layout .app-chrome-auth {
     grid-area: auth;
   }
 
-  .is-header-collapsed .header-period-row {
+  .app-chrome-layout .header-period-row {
     grid-area: period;
   }
 
-  .is-header-collapsed .app-chrome-logout {
+  .app-chrome-logout {
     min-inline-size: 4rem;
     padding-inline: 0.375rem;
     font-size: 0.75rem;
@@ -1305,6 +1364,225 @@ textarea {
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--gcal-blue) 40%, transparent),
     0 0 6px color-mix(in srgb, var(--gcal-blue) 35%, transparent);
+}
+
+/*
+ * 소프트 스타일 (viewOptions.softStyle) — 알약형 일정, 하트 오늘 표시, 은은한 그라데이션.
+ * 격자선·칸 모양은 기본(실선)과 동일하다.
+ */
+@font-face {
+  font-family: 'Neo Jua';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/jua-latin-400-normal.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F,
+    U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+.month-view.soft-style {
+  --soft-digit-font: 'Neo Jua', 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+}
+
+.month-view.soft-style .week-number {
+  font-family: var(--soft-digit-font);
+  color: color-mix(in srgb, var(--gcal-blue) 65%, var(--gcal-muted));
+}
+
+.month-view.soft-style .month-week:has(.day-cell.selected) .week-number {
+  color: var(--gcal-blue);
+}
+
+/* 둥근 모서리 해제 = 직각 칩, 체크 = 알약/둥근 칩. */
+.neo-cal-shell.is-soft-style {
+  --soft-pill: 0px;
+  --soft-chip: 0px;
+  --soft-dot: 0px;
+  --soft-today-badge: 3px;
+}
+
+.neo-cal-shell.is-soft-style.is-rounded-corners {
+  --soft-pill: 999px;
+  --soft-chip: 10px;
+  --soft-dot: 50%;
+  --soft-today-badge: 50%;
+}
+
+/*
+ * 칸 그라데이션 (은은함 고정, 설정 없음).
+ * hi = 좌상단 흰 광택, lo = 우하단 포인트 색 번짐. 색 위에 얹는 background-image 만 사용
+ * (배경색·투명도·레이아웃 불변).
+ */
+.neo-cal-shell.is-soft-style {
+  --soft-g-hi: 22%;
+  --soft-g-lo: 5%;
+  --soft-g-pink: 4%;
+}
+
+/* 다크: 어두운 배경 위의 흰 광택·색 번짐은 더 진해 보이므로 더 연하게 */
+.dark .neo-cal-shell.is-soft-style {
+  --soft-g-hi: 7%;
+  --soft-g-lo: 2.5%;
+  --soft-g-pink: 2%;
+}
+
+/* 연간 보기 월 카드: 날짜칸과 같은 대각선 광택 → 포인트 색 (현재 달은 배경색 위에 얹힘) */
+.neo-cal-shell.is-soft-style .year-month {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, #fff var(--soft-g-hi, 0%), transparent) 0%,
+    transparent 52%,
+    color-mix(in srgb, var(--gcal-blue) var(--soft-g-lo, 0%), transparent) 100%
+  );
+}
+
+/* 날짜칸: 대각선 광택 → 포인트 색 */
+.month-view.soft-style .day-cell:not(.other-month) {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, #fff var(--soft-g-hi, 0%), transparent) 0%,
+    transparent 52%,
+    color-mix(in srgb, var(--gcal-blue) var(--soft-g-lo, 0%), transparent) 100%
+  );
+}
+
+.month-view.soft-style .day-cell.sunday:not(.other-month) {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, #fff var(--soft-g-hi, 0%), transparent) 0%,
+    transparent 50%,
+    color-mix(in srgb, var(--gcal-sunday) var(--soft-g-lo, 0%), transparent) 100%
+  );
+}
+
+.month-view.soft-style .day-cell.saturday:not(.other-month) {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, #fff var(--soft-g-hi, 0%), transparent) 0%,
+    transparent 50%,
+    color-mix(in srgb, var(--gcal-saturday) var(--soft-g-lo, 0%), transparent) 100%
+  );
+}
+
+/* 오늘: 좌상단에서 퍼지는 방사형 포인트 색 */
+.month-view.soft-style .day-cell.today:not(.other-month) {
+  background-image:
+    radial-gradient(
+      circle at 18% 12%,
+      color-mix(in srgb, var(--gcal-blue) calc(var(--soft-g-lo, 0%) * 2.2), transparent) 0%,
+      transparent 70%
+    ),
+    linear-gradient(
+      color-mix(in srgb, var(--gcal-blue) 8%, transparent),
+      color-mix(in srgb, var(--gcal-blue) 8%, transparent)
+    );
+}
+
+/* 요일칸 · 주차칸: 위→아래로 옅어지는 포인트 색 */
+.month-view.soft-style .month-weekdays > div,
+.month-view.soft-style .week-number-header {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--gcal-blue) calc(var(--soft-g-lo, 0%) * 1.4), transparent) 0%,
+    transparent 100%
+  );
+}
+
+.month-view.soft-style .week-number {
+  background-image: linear-gradient(
+    160deg,
+    color-mix(in srgb, #fff var(--soft-g-hi, 0%), transparent) 0%,
+    color-mix(in srgb, var(--gcal-blue) var(--soft-g-lo, 0%), transparent) 100%
+  );
+}
+
+/* 헤더 · 푸터: 가로로 파랑 → 투명 → 분홍 번짐 */
+.neo-cal-shell.is-soft-style > .neo-mdc-chrome[data-shell-chrome='header'],
+.neo-cal-shell.is-soft-style > .neo-mdc-chrome[data-shell-chrome='footer'] {
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--gcal-blue) var(--soft-g-lo, 0%), transparent) 0%,
+    transparent 50%,
+    color-mix(in srgb, #ff8fb1 var(--soft-g-pink, 0%), transparent) 100%
+  );
+}
+
+.month-view.soft-style .day-number .solar {
+  font-family: var(--soft-digit-font);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+.month-view.soft-style .day-cell.today .day-number .solar {
+  border-radius: var(--soft-today-badge);
+  font-weight: 400;
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--gcal-blue) 45%, transparent);
+}
+
+/* Today heart — skipped on narrow Sat/Sun columns so it never crowds the date. */
+.month-view.soft-style .day-cell.today:not(.other-month):not(.saturday):not(.sunday)::before {
+  content: '\2665\FE0E';
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  z-index: 2;
+  font-family: 'Segoe UI Symbol', 'Apple Symbols', sans-serif;
+  font-size: calc(clamp(9px, 1.3vh, 12px) * var(--event-density, 1));
+  line-height: 1;
+  color: color-mix(in srgb, var(--gcal-blue) 78%, #ff8fb1);
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+/* Pill event chips tinted by the calendar color; the leading mark becomes a dot. */
+.month-view.soft-style .event-bar {
+  background-color: color-mix(in srgb, var(--event-accent, var(--gcal-blue)) 16%, transparent);
+}
+
+.month-view.soft-style .event-bar:hover:not(.is-completed) {
+  background-color: color-mix(in srgb, var(--event-accent, var(--gcal-blue)) 28%, transparent);
+}
+
+.month-view.soft-style .event-bar--single {
+  border-radius: var(--soft-pill);
+  padding-left: 7px;
+}
+
+.month-view.soft-style .event-bar--start {
+  border-radius: var(--soft-pill) 0 0 var(--soft-pill);
+  padding-left: 7px;
+}
+
+.month-view.soft-style .event-bar--end {
+  border-radius: 0 var(--soft-pill) var(--soft-pill) 0;
+}
+
+.month-view.soft-style .event-bar > .event-bar-accent:not(.event-bar-accent--round) {
+  width: 0.55em;
+  min-width: 6px;
+  height: 0.55em;
+  min-height: 6px;
+  align-self: center;
+  border-radius: var(--soft-dot);
+}
+
+/* Wrapped (multi-line) titles: rounded card instead of a full pill. */
+.month-view.soft-style .day-event-stack > .event-bar--single {
+  border-radius: var(--soft-chip);
+}
+
+.month-view.soft-style .day-event-stack > .event-bar--start {
+  border-radius: var(--soft-chip) 0 0 var(--soft-chip);
+}
+
+.month-view.soft-style .day-event-stack > .event-bar--end {
+  border-radius: 0 var(--soft-chip) var(--soft-chip) 0;
+}
+
+.month-view.soft-style .day-event-stack > .event-bar > .event-bar-accent:not(.event-bar-accent--round) {
+  align-self: flex-start;
+  margin-top: 0.3em;
 }
 
 .day-events {

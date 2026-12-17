@@ -1,7 +1,7 @@
 /**
  * Exercise the real month grid and portrait preview with an isolated IPC recorder.
  * With the local Vite server running: npx --no-install electron scripts/verify-day-cell-renderer.mjs
- * Add --wrap-only, --header-only, or --four-weeks-only to run a focused cross-surface check.
+ * Add --wrap-only, --header-only, --four-weeks-only, or --logout-only to run a focused cross-surface check.
  */
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -100,6 +100,9 @@ async function mountFixture(surface = 'native') {
       if (options) fixture.setViewOptions(options, surface)
       return snapshot()
     },
+    ...(surface === 'native' ? {
+      hideToTray: async () => { fixture.trayHides = (fixture.trayHides ?? 0) + 1 }
+    } : {}),
     logout: () => {
       fixture.logoutCalls += 1
       return new Promise((resolve) => { fixture.finishLogout = resolve })
@@ -335,9 +338,10 @@ async function exerciseCollapsedHeader() {
     const row = header.querySelector('.header-period-row')
     const buttons = controls.map(action)
     assertBrand(embedded)
-    assert(expandedTitle && Math.abs(centerY(expandedTitle) - centerY(action('auth-toggle'))) <= 1,
-      'expanded personal title is not in the top row')
-    assert(rect(row).top >= rect(action('auth-toggle')).bottom, 'expanded toolbar should occupy a second row')
+    assert(expandedTitle && rect(expandedTitle).bottom <= rect(action('auth-toggle')).top + 1,
+      'expanded personal title should sit in its own row above the one-line header set')
+    assert(Math.abs(centerY(action('search')) - centerY(action('auth-toggle'))) <= 1,
+      'expanded toolbar and auth buttons should share one line')
     assert(action('enter-window').nextElementSibling === action('reset-window-size'),
       'size reset is not next to the window mode controls')
     const resets = f.sizeResets ?? 0
@@ -432,7 +436,7 @@ async function exerciseCollapsedHeader() {
       'scroll arrows should disappear when all controls fit')
     await press(embedded)
     assert(header.querySelector('.app-chrome-header-title')?.textContent === expandedTitle.textContent
-      && rect(header).height === expandedHeight, 'unfold did not restore the title and two-row header')
+      && rect(header).height === expandedHeight, 'unfold did not restore the title row above the one-line header')
   }
   f.resizeCalendar()
   await settle()
@@ -869,23 +873,48 @@ async function exerciseLogoutConfirmation() {
     }
     const calls = f.logoutCalls
     const initialWidth = button().getBoundingClientRect().width
-    assert(initialWidth <= 80, `${mode} logout button still takes up too much space`)
+    assert(initialWidth <= 40, `${mode} close button still takes up too much space`)
+    assert(button().classList.contains('app-chrome-close') && button().textContent === '',
+      `${mode} logout button should be an icon-only X`)
+    // Minimize-to-tray sits to the left of the X and works in window + desktop modes.
+    const minimize = () => document.querySelector('[data-toolbar-action="minimize-to-tray"]')
+    assert(minimize() && minimize().getBoundingClientRect().right <= button().getBoundingClientRect().left,
+      `${mode} minimize button is not directly left of the close button`)
+    const hides = f.trayHides ?? 0
+    const pressMinimize = async () => {
+      if (embedded) {
+        assert(f.toolbarZones.some((zone) => zone.action === 'minimize-to-tray'),
+          'minimize button has no WorkerW hit zone')
+        f.clickToolbar('minimize-to-tray')
+      } else {
+        minimize().click()
+      }
+      await settle()
+    }
+    await pressMinimize()
+    assert(minimize().textContent === '5' && (f.trayHides ?? 0) === hides,
+      `${mode} first minimize press should only start the 5-second countdown (${minimize().textContent})`)
+    await pressMinimize()
+    assert((f.trayHides ?? 0) === hides + 1 && f.logoutCalls === calls && minimize().textContent === '',
+      `${mode} second minimize press did not hide to tray`)
     const beforeFirstPress = Date.now()
     await press()
-    assert(button().textContent === 'YES(3)' && f.logoutCalls === calls,
+    assert(button().textContent === '5' && f.logoutCalls === calls,
       `${mode} first press: ${button().textContent}, calls=${f.logoutCalls - calls}, elapsed=${Date.now() - beforeFirstPress}ms`)
     assert(button().getBoundingClientRect().width === initialWidth, 'confirmation shifted the header layout')
     if (embedded) f.clickToolbar('today')
     else button().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await settle()
-    assert(button().textContent === '로그아웃' && f.logoutCalls === calls,
+    assert(button().textContent === '' && f.logoutCalls === calls,
       `${mode} confirmation did not cancel`)
     if (!embedded) {
       await press()
-      await waitForLabel('YES(2)')
-      await waitForLabel('YES(1)')
-      await waitForLabel('로그아웃')
-      assert(button().textContent === '로그아웃' && f.logoutCalls === calls, 'confirmation did not expire')
+      await waitForLabel('4')
+      await waitForLabel('3')
+      await waitForLabel('2')
+      await waitForLabel('1')
+      await waitForLabel('')
+      assert(button().textContent === '' && f.logoutCalls === calls, 'confirmation did not expire')
     }
     await press()
     await press()
@@ -896,7 +925,7 @@ async function exerciseLogoutConfirmation() {
     f.finishLogout()
     await settle()
   }
-  return 'Verified three-second YES countdown, cancellation, and pending-request protection in both modes.'
+  return 'Verified X logout button with 5→1 digit countdown, minimize-to-tray, cancellation, and pending-request protection in both modes.'
 }
 
 async function exercisePreview() {
@@ -1426,9 +1455,12 @@ void app.whenReady().then(async () => {
     const browserUserAgent = win.webContents.getUserAgent().replace(/ Electron\/\S+/, '')
     const focusedCheck = process.argv.includes('--wrap-only') ? exerciseEventTitleWrapping
       : process.argv.includes('--header-only') ? exerciseResponsiveHeaderTitle
-        : process.argv.includes('--four-weeks-only') ? exerciseFourWeekMonth : null
+        : process.argv.includes('--four-weeks-only') ? exerciseFourWeekMonth
+          : process.argv.includes('--logout-only') ? exerciseLogoutConfirmation : null
     if (focusedCheck) {
       for (const [surface, userAgent] of [['native', undefined], ['browser', browserUserAgent]]) {
+        // Tray/minimize + logout countdown are Electron-only.
+        if (focusedCheck === exerciseLogoutConfirmation && surface === 'browser') continue
         await win.loadURL('http://127.0.0.1:5173/panel.html', userAgent ? { userAgent } : undefined)
         await win.webContents.executeJavaScript(`(${mountFixture})(${JSON.stringify(surface)})`)
         const result = await win.webContents.executeJavaScript(

@@ -856,6 +856,7 @@ export function CalendarGrid({
   const showWeekNumbers = store.settings.viewOptions.showWeekNumbers !== false
   const roundedCorners = Boolean(store.settings.viewOptions.roundedCorners)
   const narrowWeekendColumns = Boolean(store.settings.viewOptions.narrowWeekendColumns)
+  const softStyle = store.settings.viewOptions.softStyle !== false
   const weekStartsOn: 0 | 1 =
     settings?.weekStartsOn ?? (store.settings.viewOptions.weekStartsOnSunday === false ? 1 : 0)
 
@@ -2996,6 +2997,7 @@ export function CalendarGrid({
       className={cn(
         'neo-cal-shell flex h-full flex-col',
         roundedCorners && 'is-rounded-corners',
+        softStyle && 'is-soft-style',
         headerCollapsed && 'is-header-collapsed'
       )}
       style={
@@ -3388,6 +3390,7 @@ export function CalendarGrid({
             'month-view week-view flex-1',
             !showWeekNumbers && 'hide-week-numbers',
             narrowWeekendColumns && 'narrow-weekend-columns',
+            softStyle && 'soft-style',
             weekStartsOn === 1 && 'week-starts-monday',
             eventsHidden && 'is-events-hidden',
             completedHidden && 'is-completed-hidden'
@@ -3424,6 +3427,7 @@ export function CalendarGrid({
             'month-view flex-1',
             !showWeekNumbers && 'hide-week-numbers',
             narrowWeekendColumns && 'narrow-weekend-columns',
+            softStyle && 'soft-style',
             weekStartsOn === 1 && 'week-starts-monday',
             eventsHidden && 'is-events-hidden',
             completedHidden && 'is-completed-hidden'

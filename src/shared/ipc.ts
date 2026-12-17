@@ -199,6 +199,8 @@ export const CHROME_TOOLBAR_ACTIONS = {
   enterWindow: 'enter-window',
   resetWindowSize: 'reset-window-size',
   authToggle: 'auth-toggle',
+  /** Header「–」: hide to tray (window + WorkerW embedded). */
+  minimizeToTray: 'minimize-to-tray',
   /** Header calendar title click → edit panel (WorkerW embedded). */
   editHeaderTitle: 'edit-header-title',
   /** Collapse / expand the period row (WorkerW embedded). */
@@ -252,7 +254,8 @@ export const EMBEDDED_AUTH_CHROME_ACTIONS = new Set<string>([
 /** Header actions that keep the calendar under icons. */
 export const EMBEDDED_HEADER_CHROME_ACTIONS = new Set<string>([
   CHROME_TOOLBAR_ACTIONS.toggleHeader,
-  CHROME_TOOLBAR_ACTIONS.resetWindowSize
+  CHROME_TOOLBAR_ACTIONS.resetWindowSize,
+  CHROME_TOOLBAR_ACTIONS.minimizeToTray
 ])
 
 /** Year-view month title → open that month (`open-year-month-0` … `open-year-month-11`). */
@@ -514,6 +517,8 @@ export type NeoCalendarApi = {
   logout: () => Promise<void>
   /** Electron only — tray「종료」와 동일하게 프로세스 종료. */
   quitApp?: () => Promise<void>
+  /** Electron only — 창을 숨기고 트레이로 보낸다 (창/바탕화면 모드 공통). */
+  hideToTray?: () => Promise<void>
   getSettings: () => Promise<AppSettings>
   patchSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
   /** MDC-compatible calendar store */

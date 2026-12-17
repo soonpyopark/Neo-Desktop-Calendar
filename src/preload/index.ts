@@ -303,6 +303,7 @@ const api: NeoCalendarApi = {
     ipcRenderer.invoke('login', loginId, password, remember) as Promise<LoginResult>,
   logout: () => ipcRenderer.invoke('logout') as Promise<void>,
   quitApp: () => ipcRenderer.invoke('quit-app') as Promise<void>,
+  hideToTray: () => ipcRenderer.invoke('hide-to-tray') as Promise<void>,
   getSettings: () => ipcRenderer.invoke('get-settings') as Promise<AppSettings>,
   patchSettings: (patch: Partial<AppSettings>) =>
     ipcRenderer.invoke('patch-settings', patch) as Promise<AppSettings>,

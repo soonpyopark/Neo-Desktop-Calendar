@@ -179,6 +179,15 @@ export function CloseIcon({ size = 20 }: { size?: number }): ReactElement {
   )
 }
 
+/** Window chrome minimize (–), paired with CloseIcon. */
+export function MinimizeIcon({ size = 20 }: { size?: number }): ReactElement {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
+      <path fill="currentColor" d="M6 19h12v2H6z" />
+    </svg>
+  )
+}
+
 /** Portrait day-list preview — tall page with 날짜/내용 rows. */
 export function PortraitPreviewIcon(): ReactElement {
   return (

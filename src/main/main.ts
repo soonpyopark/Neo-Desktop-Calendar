@@ -1223,6 +1223,10 @@ function registerIpc(): void {
   ipcMain.handle('quit-app', () => {
     requestQuit()
   })
+  // Header "–" button: same as tray「트레이로 숨기기」(window + WorkerW desktop mode).
+  ipcMain.handle('hide-to-tray', () => {
+    tray?.hideToTray?.()
+  })
 
   ipcMain.handle('get-settings', () => settingsStore.getSettings())
   ipcMain.handle('patch-settings', (_event, patch: Partial<AppSettings>) =>

@@ -177,6 +177,11 @@ export type SurfaceViewOptions = {
    */
   narrowWeekendColumns: boolean
   /**
+   * 소프트(귀여운) 스타일: 둥근 카드형 날짜칸, 알약형 일정, 하트 오늘 표시.
+   * Missing key = on.
+   */
+  softStyle: boolean
+  /**
    * Month/week event-bar density (0.75–1.25). Lower = smaller bars/text and more
    * events before "N개 더보기". Default 1.
    */

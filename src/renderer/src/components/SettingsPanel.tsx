@@ -393,6 +393,26 @@ function ViewOptionsPanel({
             <span className="text-gcal-muted"> (월간·주간 보기에서 주중 칸을 넓힙니다)</span>
           </span>
         </label>
+        <label className="flex items-center gap-2.5 text-sm text-gcal-body">
+          <input
+            type="checkbox"
+            name="softStyle"
+            checked={vo.softStyle !== false}
+            onChange={(e) => {
+              void onPatchStore({
+                viewOptions: { softStyle: e.target.checked }
+              }).catch(async (error) => {
+                await alert(
+                  error instanceof Error ? error.message : '소프트 스타일 설정을 저장하지 못했습니다.'
+                )
+              })
+            }}
+          />
+          <span>
+            소프트 스타일
+            <span className="text-gcal-muted"> (알약형 일정, 오늘 표시 장식, 은은한 그라데이션)</span>
+          </span>
+        </label>
       </div>
 
       <fieldset className="mt-8 space-y-3 border-0 p-0">
