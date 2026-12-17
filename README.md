@@ -1,4 +1,4 @@
-# Neo Desktop Calendar v1.2.5.4
+# Neo Desktop Calendar v1.2.5.5
 
 Lightweight Electron desktop wallpaper calendar with dynamic click-through.
 
