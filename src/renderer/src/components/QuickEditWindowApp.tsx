@@ -453,7 +453,7 @@ export function QuickEditWindowApp(): ReactElement | null {
           window.neoCalendar.closePanelSlot?.('eventDetail')
         }}
         onCreate={(title, calendarId, tagIds, links) =>
-          void addEvent({
+          addEvent({
             title,
             calendarId: calendarId || PRIMARY_CALENDAR_ID,
             startDate: init.dateKey,

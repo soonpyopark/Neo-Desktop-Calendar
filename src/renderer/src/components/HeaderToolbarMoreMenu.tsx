@@ -198,12 +198,25 @@ export function HeaderToolbarMoreMenu(props: HeaderToolbarMoreMenuProps): ReactE
 
   useEffect(() => {
     if (!open) return
-    // Modal-style: close via Esc / ⋯ toggle / exclusive open of another panel — not outside click.
+    // Close via Esc / ⋯ toggle / exclusive open of another panel / a click anywhere else in the app.
+    // Clicks inside the menu (toggles stay open) and its trigger are ignored; the trigger toggles itself.
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') onOpenChange(false)
     }
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (rootRef.current?.contains(target)) return
+      // Confirm / alert dialogs spawned from a menu action must not dismiss the menu underneath.
+      if (target.closest('.app-dialog-root')) return
+      onOpenChange(false)
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onPointerDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      document.removeEventListener('pointerdown', onPointerDown, true)
+    }
   }, [open, onOpenChange])
 
   const iconBtn = toolbarIconBtnClass

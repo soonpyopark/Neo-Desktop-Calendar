@@ -922,10 +922,39 @@ export class PanelWindowManager {
     if (this.options.isForeignAppAtPoint?.(pt)) return
     if (this.isPointInsideAnyPanel(pt)) return
 
-    // Match inline DayQuickEdit outside-click: close the day-list stack only.
-    // settings / dayListPreview / login / eventEditor stay open.
-    if (!this.entriesBySlot.has('quickEdit') && !this.entriesBySlot.has('eventDetail')) return
+    // Match inline DayQuickEdit outside-click: close the day-list stack (quickEdit, eventDetail,
+    // and the full event editor). Editors save-if-dirty first. settings / dayListPreview / login
+    // stay open (explicit close only).
+    const hasEditor = this.entriesBySlot.has('eventEditor')
+    if (
+      !this.entriesBySlot.has('quickEdit')
+      && !this.entriesBySlot.has('eventDetail')
+      && !hasEditor
+    ) {
+      return
+    }
     this.closeSlot('eventDetail')
-    this.closeSlot('quickEdit')
+    this.softDismissSlot('quickEdit')
+    if (hasEditor) this.softDismissEventEditor()
+  }
+
+  /** Ask a panel to save-if-dirty and close itself; hard-close if it never does. */
+  private softDismissSlot(slot: PanelSlot): void {
+    const entry = this.entriesBySlot.get(slot)
+    if (!entry || !isWinAlive(entry.win)) return
+    this.blockOutsideClose(900)
+    try {
+      entry.win.webContents.send('panel-request-dismiss')
+    } catch {
+      this.closeSlot(slot)
+      return
+    }
+    // Fallback if the renderer never closes (hung save / no listener).
+    setTimeout(() => {
+      if (this.entriesBySlot.get(slot) !== entry) return
+      // A scope / confirm dialog is mid-flow — let the user finish it instead of killing the parent.
+      if (this.entriesBySlot.has('recurrenceScope')) return
+      this.closeSlot(slot)
+    }, 1200)
   }
 }

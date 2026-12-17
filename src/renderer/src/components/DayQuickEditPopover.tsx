@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -125,7 +126,12 @@ export type DayQuickEditPopoverProps = {
   /** Completed events: strikethrough on the title. */
   completedShowStrikethrough?: boolean
   onClose: () => void
-  onCreate: (title: string, calendarId: string, tagIds?: string[], links?: EventLink[]) => void
+  onCreate: (
+    title: string,
+    calendarId: string,
+    tagIds?: string[],
+    links?: EventLink[]
+  ) => void | Promise<unknown>
   onToggleCompleted: (event: CalendarEvent, completed: boolean) => void
   onRemove?: (id: string) => void
   /** Per-event highlighter — paints the month event bar + day-cell star (`event.color`). */
@@ -317,6 +323,21 @@ export function DayQuickEditPopover({
   const [draftTagIds, setDraftTagIds] = useState<string[]>([])
   const [draftLinks, setDraftLinks] = useState<EventLink[]>([])
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(focusEvent)
+  // Latest unsent new-event draft — saved (not discarded) when the panel is dismissed by an outside click.
+  const draftRef = useRef({ title, calendarId: draftCalendarId, tagIds: draftTagIds, links: draftLinks, canEdit, onCreate })
+  draftRef.current = { title, calendarId: draftCalendarId, tagIds: draftTagIds, links: draftLinks, canEdit, onCreate }
+  const dismissWithDraft = useCallback(async (): Promise<void> => {
+    const draft = draftRef.current
+    const next = draft.title.trim()
+    if (draft.canEdit && next) {
+      try {
+        await draft.onCreate(next, draft.calendarId, draft.tagIds, draft.links)
+      } catch {
+        // Host surfaces the error; still close like a normal outside click.
+      }
+    }
+    onClose()
+  }, [onClose])
   const [copyFlyoutOpen, setCopyFlyoutOpen] = useState(false)
   const [copyBusy, setCopyBusy] = useState(false)
   const [copyBusyMode, setCopyBusyMode] = useState<'copy' | 'move' | null>(null)
@@ -692,11 +713,21 @@ export function DayQuickEditPopover({
       // Link / attachment chooser + image viewer are portaled to body.
       if (target.closest('.event-resource-list-root')) return
       if (target.closest('.attachment-viewer-root')) return
-      onClose()
+      void dismissWithDraft()
     }
     document.addEventListener('pointerdown', onPointerDown, true)
     return () => document.removeEventListener('pointerdown', onPointerDown, true)
-  }, [onClose])
+  }, [dismissWithDraft])
+
+  // Floating window: main sees the outside click first and asks us to save-if-dirty then close.
+  useEffect(() => {
+    if (!isFloating) return undefined
+    const api = window.neoCalendar
+    if (!api?.onPanelRequestDismiss) return undefined
+    return api.onPanelRequestDismiss(() => {
+      void dismissWithDraft()
+    })
+  }, [isFloating, dismissWithDraft])
 
   // Color flyouts close when the click is outside (including inside the QE panel).
   useEffect(() => {

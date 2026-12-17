@@ -2056,6 +2056,9 @@ export function CalendarGrid({
         `.neo-cal-shell [data-toolbar-action="${resolvedAction}"]`
       )
       if (btn instanceof HTMLButtonElement && btn.disabled) return
+      // Embedded desktop gets no DOM pointer events: a forwarded click on any toolbar button
+      // outside the ⋯ menu stands in for "click elsewhere" and closes the open menu.
+      if (!btn?.closest('.header-toolbar-more')) setMoreMenuOpen(false)
       btn?.click()
       const { mode: currentMode, embedded: isEmbedded } = modeEmbeddedRef.current
       if (currentMode !== 'desktop' || !isEmbedded) {
