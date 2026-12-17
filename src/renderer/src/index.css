@@ -313,6 +313,14 @@ textarea {
     var(--neo-footer-fill) calc(var(--neo-header-opacity) * 100%),
     transparent
   );
+  container: shell-footer / inline-size;
+}
+
+/* Narrow: a truncated tip (and its controls) is noise — keep the site link only. */
+@container shell-footer (max-width: 640px) {
+  .neo-cal-footer-hint {
+    display: none;
+  }
 }
 
 .neo-mdc-chrome[data-shell-chrome='header'] {
@@ -457,6 +465,50 @@ textarea {
 
 .app-chrome-auth button {
   height: 1.75rem;
+}
+
+/*
+ * Narrow: brand | period | auth get their own tracks so the brand never sits on the toolbar,
+ * and the brand shrinks to its initials (no version).
+ */
+@container (max-width: 900px) {
+  .app-chrome-layout {
+    grid-template: 'brand period auth' auto / auto minmax(0, 1fr) auto;
+    column-gap: 0.25rem;
+  }
+
+  .app-chrome-layout:has(> .app-chrome-header-title-slot) {
+    grid-template:
+      'title title title' auto
+      'brand period auth' auto / auto minmax(0, 1fr) auto;
+  }
+
+  .app-chrome-layout .app-chrome-brand {
+    grid-area: brand;
+    max-width: none;
+  }
+
+  .app-chrome-layout .app-chrome-auth {
+    grid-area: auth;
+  }
+
+  .app-chrome-layout .header-period-row {
+    grid-area: period;
+  }
+
+  .app-chrome-brand-label > span:first-child {
+    font-size: 0;
+    letter-spacing: 0;
+  }
+
+  .app-chrome-brand-label > span:first-child > span {
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  .app-chrome-brand-label > span:last-child {
+    display: none;
+  }
 }
 
 /* Very narrow: stack brand/auth above period so they do not cover the toolbar. */
@@ -852,6 +904,8 @@ textarea {
   overflow: hidden;
   background: transparent;
   color: var(--gcal-body);
+  /* Narrow-window rules below query this width (week number col, cell padding, chips). */
+  container: month-view / inline-size;
 }
 
 .month-view.is-events-hidden .day-events,
@@ -1042,7 +1096,7 @@ textarea {
 .month-weekdays,
 .month-week {
   display: grid;
-  grid-template-columns: 44px repeat(7, minmax(0, 1fr));
+  grid-template-columns: var(--month-week-col, 44px) repeat(7, minmax(0, 1fr));
 }
 
 .month-view.hide-week-numbers .month-weekdays,
@@ -1050,27 +1104,34 @@ textarea {
   grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 
-/* Narrow Sat/Sun so Mon–Fri get more width (sums still ≈ 7fr). */
+/*
+ * Narrow Sat/Sun so Mon–Fri get more width (sums still ≈ 7fr). `--month-weekend-col` keeps a
+ * floor so a narrow window never squeezes the weekend below a two-digit date.
+ */
+.month-view {
+  --month-weekend-col: minmax(2.25rem, 0.36fr);
+}
+
 .month-view.narrow-weekend-columns:not(.week-starts-monday):not(.hide-week-numbers) .month-weekdays,
 .month-view.narrow-weekend-columns:not(.week-starts-monday):not(.hide-week-numbers) .month-week {
   /* Sun … Sat with week number — weekend ≈ half of previous 0.72fr */
-  grid-template-columns: 44px 0.36fr 1.256fr 1.256fr 1.256fr 1.256fr 1.256fr 0.36fr;
+  grid-template-columns: var(--month-week-col, 44px) var(--month-weekend-col) repeat(5, 1.256fr) var(--month-weekend-col);
 }
 
 .month-view.narrow-weekend-columns:not(.week-starts-monday).hide-week-numbers .month-weekdays,
 .month-view.narrow-weekend-columns:not(.week-starts-monday).hide-week-numbers .month-week {
-  grid-template-columns: 0.36fr 1.256fr 1.256fr 1.256fr 1.256fr 1.256fr 0.36fr;
+  grid-template-columns: var(--month-weekend-col) repeat(5, 1.256fr) var(--month-weekend-col);
 }
 
 .month-view.narrow-weekend-columns.week-starts-monday:not(.hide-week-numbers) .month-weekdays,
 .month-view.narrow-weekend-columns.week-starts-monday:not(.hide-week-numbers) .month-week {
   /* Mon … Sun with week number */
-  grid-template-columns: 44px 1.256fr 1.256fr 1.256fr 1.256fr 1.256fr 0.36fr 0.36fr;
+  grid-template-columns: var(--month-week-col, 44px) repeat(5, 1.256fr) var(--month-weekend-col) var(--month-weekend-col);
 }
 
 .month-view.narrow-weekend-columns.week-starts-monday.hide-week-numbers .month-weekdays,
 .month-view.narrow-weekend-columns.week-starts-monday.hide-week-numbers .month-week {
-  grid-template-columns: 1.256fr 1.256fr 1.256fr 1.256fr 1.256fr 0.36fr 0.36fr;
+  grid-template-columns: repeat(5, 1.256fr) var(--month-weekend-col) var(--month-weekend-col);
 }
 
 .month-weekdays {
@@ -1875,6 +1936,88 @@ textarea {
   white-space: inherit;
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+
+/* Wrapped titles stop at two lines (…) so one long event cannot turn into a tall block. */
+.day-event-stack .event-title-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+/* Completed events step back: one line, lighter, so open items read first. */
+.day-event-stack .event-bar.is-completed .event-title-text {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+.event-bar.is-completed {
+  opacity: 0.72;
+}
+
+.month-view.soft-style .event-bar.is-completed {
+  background-color: color-mix(in srgb, var(--event-accent, var(--gcal-blue)) 7%, transparent);
+}
+
+/* Lunar / solar-term never wrap one glyph per line in a tight cell; DayNumber drops the term when short. */
+.day-number .lunar,
+.day-number .solar-term {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Soft style: today = number badge + wash (+ heart); the ring/glow would stack a third cue. */
+.month-view.soft-style .day-cell.today:not(.other-month) {
+  box-shadow: none;
+}
+
+/* Narrow window: give the space back to dates and chips. */
+@container month-view (max-width: 640px) {
+  .month-weekdays,
+  .month-week {
+    --month-week-col: 22px;
+  }
+
+  .month-weekdays > div,
+  .week-number-header {
+    padding-inline: 1px;
+    letter-spacing: 0;
+  }
+
+  .week-number {
+    font-size: 10px;
+  }
+
+  .day-cell {
+    padding: 4px 3px 2px;
+  }
+
+  .day-number {
+    margin-left: -2px;
+  }
+
+  .event-bar {
+    padding-right: 3px;
+  }
+
+  .event-bar > .event-bar-accent,
+  .event-bar > .event-bar-glyph {
+    margin-right: 0.45ch;
+  }
+
+  .month-view.soft-style .event-bar--single,
+  .month-view.soft-style .event-bar--start {
+    padding-left: 4px;
+  }
+
+  .month-view.soft-style .day-cell.today:not(.other-month):not(.saturday):not(.sunday)::before {
+    top: 3px;
+    right: 4px;
+  }
 }
 
 .event-title-prefix {

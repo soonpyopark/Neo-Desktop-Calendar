@@ -93,7 +93,7 @@ export function DayNumber({
           <span className="lunar" title={useShortLabel ? fullDisplay : undefined}>
             ({useShortLabel ? lunarDay : lunarLabel})
           </span>
-          {solarTerm ? <span className="solar-term">{solarTerm}</span> : null}
+          {solarTerm && !useShortLabel ? <span className="solar-term">{solarTerm}</span> : null}
         </>
       ) : null}
       {hasStars ? (
