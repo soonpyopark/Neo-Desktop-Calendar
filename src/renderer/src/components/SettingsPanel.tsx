@@ -329,14 +329,14 @@ function ViewOptionsPanel({
         <label className="flex items-center gap-2.5 text-sm text-gcal-body">
           <input
             type="checkbox"
-            checked={headerTitle.enabled}
-            onChange={(e) => setHeaderTitleVisible(e.target.checked)}
+            checked={!headerTitle.enabled}
+            onChange={(e) => setHeaderTitleVisible(!e.target.checked)}
           />
           <span>
-            캘린더 제목 표시
+            헤더를 한 줄로 접기
             <span className="text-gcal-muted">
               {' '}
-              (끄면 헤더를 한 줄로 접습니다)
+              (체크 해제 시 캘린더 제목 표시)
             </span>
           </span>
         </label>

@@ -11,7 +11,8 @@ export const HEADER_TITLE_COLOR_DEFAULT = DEFAULT_ACCENT_COLOR
 export const HEADER_TITLE_TEXT_DEFAULT = '😎 당신을 위한 데스크톱 캘린더 😍'
 
 export const DEFAULT_HEADER_TITLE: HeaderTitleOptions = {
-  enabled: true,
+  /** Default = header folded (보기 옵션「헤더를 한 줄로 접기」체크). */
+  enabled: false,
   text: HEADER_TITLE_TEXT_DEFAULT,
   color: HEADER_TITLE_COLOR_DEFAULT,
   fontSizePx: HEADER_TITLE_FONT_DEFAULT

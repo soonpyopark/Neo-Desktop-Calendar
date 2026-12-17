@@ -1528,6 +1528,13 @@ export function CalendarGrid({
     headerCollapsed
   ])
 
+  const pinVisibleMonth = useCallback((): void => {
+    if (viewMode !== 'month' || fourWeekMonth) return
+    consumeSkipScroll()
+    const current = viewDateRef.current
+    scrollToMonthRef.current(current.getFullYear(), current.getMonth(), weekStartsOn, 'auto')
+  }, [viewMode, fourWeekMonth, weekStartsOn, consumeSkipScroll])
+
   // Window / browser resize changes `cqh` week-row height but leaves scrollTop in
   // old pixels, so rows sit off the week grid until 「오늘」 re-pins. Re-pin the
   // header month (not today) whenever the month body size actually changes.
@@ -1536,6 +1543,7 @@ export function CalendarGrid({
     if (!container || typeof ResizeObserver === 'undefined') return undefined
 
     let raf = 0
+    let followRaf = 0
     let lastH = container.clientHeight
     let lastW = container.clientWidth
 
@@ -1549,9 +1557,15 @@ export function CalendarGrid({
       if (h === lastH && w === lastW) return
       lastH = h
       lastW = w
-      consumeSkipScroll()
-      const current = viewDateRef.current
-      scrollToMonthRef.current(current.getFullYear(), current.getMonth(), weekStartsOn, 'auto')
+      pinVisibleMonth()
+      // Second pass after layout/cqh settle (window chrome ↔ WorkerW).
+      if (followRaf) window.cancelAnimationFrame(followRaf)
+      followRaf = window.requestAnimationFrame(() => {
+        followRaf = window.requestAnimationFrame(() => {
+          followRaf = 0
+          pinVisibleMonth()
+        })
+      })
     }
 
     const schedule = (): void => {
@@ -1569,8 +1583,34 @@ export function CalendarGrid({
       window.removeEventListener('resize', schedule)
       window.visualViewport?.removeEventListener('resize', schedule)
       if (raf) window.cancelAnimationFrame(raf)
+      if (followRaf) window.cancelAnimationFrame(followRaf)
     }
-  }, [viewMode, fourWeekMonth, weekStartsOn, consumeSkipScroll])
+  }, [viewMode, fourWeekMonth, pinVisibleMonth])
+
+  // Window ↔ desktop: frame/shadow/WorkerW can change the content box without a
+  // lasting ResizeObserver delta at the final size — previous month peeks under
+  // and the current month bottom clips. Re-pin after chrome settles.
+  useEffect(() => {
+    if (viewMode !== 'month' || fourWeekMonth) return undefined
+    let cancelled = false
+    let raf2 = 0
+    const raf1 = window.requestAnimationFrame(() => {
+      if (cancelled) return
+      pinVisibleMonth()
+      raf2 = window.requestAnimationFrame(() => {
+        if (!cancelled) pinVisibleMonth()
+      })
+    })
+    const timer = window.setTimeout(() => {
+      if (!cancelled) pinVisibleMonth()
+    }, 160)
+    return () => {
+      cancelled = true
+      window.cancelAnimationFrame(raf1)
+      if (raf2) window.cancelAnimationFrame(raf2)
+      window.clearTimeout(timer)
+    }
+  }, [mode, embedded, viewMode, fourWeekMonth, pinVisibleMonth])
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>()

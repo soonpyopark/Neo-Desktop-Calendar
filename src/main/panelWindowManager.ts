@@ -57,8 +57,9 @@ type PanelSlot = PanelKind
 
 /**
  * Panels that must not block WorkerW click-through the way a transient popover does,
- * and that soft closeAll leaves alone. Outside-click never dismisses floating panels
- * (X / Esc / opener toggle / exclusive open only) — see handleOutsideClick.
+ * and that soft closeAll leaves alone. Outside-click does not dismiss these
+ * (X / Esc / opener toggle only). Transient quickEdit (+ eventDetail) can close
+ * on outside click — see handleOutsideClick.
  */
 const EXPLICIT_CLOSE_ONLY_SLOTS = new Set<PanelSlot>(['dayListPreview', 'settings', 'login'])
 
@@ -915,7 +916,16 @@ export class PanelWindowManager {
     // File/save dialogs are outside panel bounds — do not close the parent panel.
     if (isNativeDialogOpen()) return
     // After opening a link / attachment in another app, restore z-order when focus returns.
-    // Do not dismiss panels on outside click — close via X / Esc / opener toggle / exclusive open.
-    void this.shouldKeepPanelsForForeignClick(pt)
+    if (this.shouldKeepPanelsForForeignClick(pt)) return
+    if (Date.now() < this.outsideBlockedUntil) return
+    // Principle #5: other apps / Explorer folders must not dismiss calendar UI.
+    if (this.options.isForeignAppAtPoint?.(pt)) return
+    if (this.isPointInsideAnyPanel(pt)) return
+
+    // Match inline DayQuickEdit outside-click: close the day-list stack only.
+    // settings / dayListPreview / login / eventEditor stay open.
+    if (!this.entriesBySlot.has('quickEdit') && !this.entriesBySlot.has('eventDetail')) return
+    this.closeSlot('eventDetail')
+    this.closeSlot('quickEdit')
   }
 }
