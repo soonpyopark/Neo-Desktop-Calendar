@@ -285,8 +285,10 @@ function ViewOptionsPanel({
 
   return (
     <div className="w-full max-w-full text-left">
-      <h2 className="mb-8 text-[22px] font-normal text-gcal-heading">보기 옵션</h2>
-      <div className="space-y-4">
+      <h2 className="mb-6 text-[22px] font-normal text-gcal-heading">보기 옵션</h2>
+
+      <fieldset className="space-y-3 border-0 p-0">
+        <legend className="mb-3 text-sm font-semibold text-gcal-heading">달력 구성</legend>
         <label className="flex items-center gap-2.5 text-sm text-gcal-body">
           <input
             type="checkbox"
@@ -315,51 +317,6 @@ function ViewOptionsPanel({
         <label className="flex items-center gap-2.5 text-sm text-gcal-body">
           <input
             type="checkbox"
-            checked={roundedCorners}
-            onChange={(e) => {
-              setRoundedCorners(e.target.checked)
-              void persistView({ roundedCorners: e.target.checked })
-            }}
-          />
-          <span>
-            둥근 모서리
-            <span className="text-gcal-muted"> (체크 해제 시 네모난 모서리)</span>
-          </span>
-        </label>
-        <label className="flex items-center gap-2.5 text-sm text-gcal-body">
-          <input
-            type="checkbox"
-            checked={!headerTitle.enabled}
-            onChange={(e) => setHeaderTitleVisible(!e.target.checked)}
-          />
-          <span>
-            헤더를 한 줄로 접기
-            <span className="text-gcal-muted">
-              {' '}
-              (체크 해제 시 캘린더 제목 표시)
-            </span>
-          </span>
-        </label>
-        <label className="flex items-center gap-2.5 text-sm text-gcal-body">
-          <input
-            type="checkbox"
-            checked={vo.wrapEventTitles !== false}
-            onChange={(e) => {
-              void onPatchStore({ viewOptions: { wrapEventTitles: e.target.checked } }).catch(
-                async (error) => {
-                  await alert(error instanceof Error ? error.message : '줄바꿈 설정을 저장하지 못했습니다.')
-                }
-              )
-            }}
-          />
-          <span>
-            일정 제목 줄바꿈
-            <span className="text-gcal-muted"> (월간·주간 보기에서 긴 제목을 여러 줄로 표시)</span>
-          </span>
-        </label>
-        <label className="flex items-center gap-2.5 text-sm text-gcal-body">
-          <input
-            type="checkbox"
             name="monthDisplayRange"
             checked={vo.monthDisplayRange !== 'four-weeks'}
             onChange={(e) => {
@@ -371,7 +328,7 @@ function ViewOptionsPanel({
           />
           <span>
             월간 보기에서 한 달 전체 표시
-            <span className="text-gcal-muted"> (해제하면 4주씩 표시하며, 이전 주·다음 주로 이동할 수 있습니다)</span>
+            <span className="text-gcal-muted"> (해제하면 4주씩 표시)</span>
           </span>
         </label>
         <label className="flex items-center gap-2.5 text-sm text-gcal-body">
@@ -391,6 +348,45 @@ function ViewOptionsPanel({
           <span>
             토요일·일요일 칸 너비 줄이기
             <span className="text-gcal-muted"> (월간·주간 보기에서 주중 칸을 넓힙니다)</span>
+          </span>
+        </label>
+      </fieldset>
+
+      <fieldset className="mt-6 space-y-3 border-0 p-0">
+        <legend className="mb-3 text-sm font-semibold text-gcal-heading">일정 표시</legend>
+        <label className="flex items-center gap-2.5 text-sm text-gcal-body">
+          <input
+            type="checkbox"
+            checked={vo.wrapEventTitles !== false}
+            onChange={(e) => {
+              void onPatchStore({ viewOptions: { wrapEventTitles: e.target.checked } }).catch(
+                async (error) => {
+                  await alert(error instanceof Error ? error.message : '줄바꿈 설정을 저장하지 못했습니다.')
+                }
+              )
+            }}
+          />
+          <span>
+            일정 제목 줄바꿈
+            <span className="text-gcal-muted"> (월간·주간 보기에서 긴 제목을 여러 줄로 표시)</span>
+          </span>
+        </label>
+      </fieldset>
+
+      <fieldset className="mt-6 space-y-3 border-0 p-0">
+        <legend className="mb-3 text-sm font-semibold text-gcal-heading">화면 모양</legend>
+        <label className="flex items-center gap-2.5 text-sm text-gcal-body">
+          <input
+            type="checkbox"
+            checked={roundedCorners}
+            onChange={(e) => {
+              setRoundedCorners(e.target.checked)
+              void persistView({ roundedCorners: e.target.checked })
+            }}
+          />
+          <span>
+            둥근 모서리
+            <span className="text-gcal-muted"> (체크 해제 시 네모난 모서리)</span>
           </span>
         </label>
         <label className="flex items-center gap-2.5 text-sm text-gcal-body">
@@ -413,7 +409,21 @@ function ViewOptionsPanel({
             <span className="text-gcal-muted"> (알약형 일정, 오늘 표시 장식, 은은한 그라데이션)</span>
           </span>
         </label>
-      </div>
+        <label className="flex items-center gap-2.5 text-sm text-gcal-body">
+          <input
+            type="checkbox"
+            checked={!headerTitle.enabled}
+            onChange={(e) => setHeaderTitleVisible(!e.target.checked)}
+          />
+          <span>
+            헤더를 한 줄로 접기
+            <span className="text-gcal-muted">
+              {' '}
+              (체크 해제 시 캘린더 제목 표시)
+            </span>
+          </span>
+        </label>
+      </fieldset>
 
       <fieldset className="mt-8 space-y-3 border-0 p-0">
         <legend className="mb-8 text-[22px] font-normal text-gcal-heading">테마</legend>

@@ -906,6 +906,8 @@ textarea {
   color: var(--gcal-body);
   /* Narrow-window rules below query this width (week number col, cell padding, chips). */
   container: month-view / inline-size;
+  /* 둥근 숫자 — 상시 (Neo Jua). soft style 과 무관. */
+  --soft-digit-font: 'Neo Jua', 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
 }
 
 .month-view.is-events-hidden .day-events,
@@ -1445,12 +1447,11 @@ textarea {
     U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-.month-view.soft-style {
-  --soft-digit-font: 'Neo Jua', 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+.month-view .week-number {
+  font-family: var(--soft-digit-font);
 }
 
 .month-view.soft-style .week-number {
-  font-family: var(--soft-digit-font);
   color: color-mix(in srgb, var(--gcal-blue) 65%, var(--gcal-muted));
 }
 
@@ -1621,11 +1622,67 @@ textarea {
     90deg,
     color-mix(in srgb, var(--neo-soft-accent) var(--soft-g-lo, 0%), transparent) 0%,
     transparent 50%,
-    color-mix(in srgb, #ff8fb1 var(--soft-g-pink, 0%), transparent) 100%
+    color-mix(in srgb, var(--neo-season-wash, #ff8fb1) var(--soft-g-pink, 0%), transparent) 100%
   );
 }
 
-.month-view.soft-style .day-number .solar {
+/*
+ * Season mini wash (view month) — only tints soft gradients / today heart.
+ * Login page keeps its own stronger seasonal palette.
+ */
+.neo-cal-shell[data-season='spring'] {
+  --neo-season-wash: #f0a0b8;
+  --neo-season-mark: #c45d7a;
+}
+.neo-cal-shell[data-season='summer'] {
+  --neo-season-wash: #7eb8c4;
+  --neo-season-mark: #2f7a86;
+}
+.neo-cal-shell[data-season='autumn'] {
+  --neo-season-wash: #e0a078;
+  --neo-season-mark: #a65d3a;
+}
+.neo-cal-shell[data-season='winter'] {
+  --neo-season-wash: #9bb0c8;
+  --neo-season-mark: #4a6d8c;
+}
+
+/* Month / year period enter — short and quiet (skip when user prefers reduced motion). */
+@media (prefers-reduced-motion: no-preference) {
+  .month-view.is-period-enter-forward .month-body,
+  .year-view.is-period-enter-forward {
+    animation: neo-period-enter-forward 160ms ease-out;
+  }
+
+  .month-view.is-period-enter-back .month-body,
+  .year-view.is-period-enter-back {
+    animation: neo-period-enter-back 160ms ease-out;
+  }
+}
+
+@keyframes neo-period-enter-forward {
+  from {
+    opacity: 0.55;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes neo-period-enter-back {
+  from {
+    opacity: 0.55;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.month-view .day-number .solar {
   font-family: var(--soft-digit-font);
   font-weight: 400;
   letter-spacing: 0.02em;
@@ -1647,7 +1704,7 @@ textarea {
   font-family: 'Segoe UI Symbol', 'Apple Symbols', sans-serif;
   font-size: calc(clamp(9px, 1.3vh, 12px) * var(--event-density, 1));
   line-height: 1;
-  color: color-mix(in srgb, var(--gcal-blue) 78%, #ff8fb1);
+  color: color-mix(in srgb, var(--neo-season-mark, var(--gcal-blue)) 72%, #ff8fb1);
   opacity: 0.9;
   pointer-events: none;
 }
@@ -1970,8 +2027,27 @@ textarea {
   white-space: nowrap;
 }
 
-/* Soft style: today = number badge + wash (+ heart); the ring/glow would stack a third cue. */
+/* Soft style today: keep a soft outer glow (selection frame still wins when selected). */
 .month-view.soft-style .day-cell.today:not(.other-month) {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--neo-season-mark, var(--gcal-blue)) 42%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--neo-season-mark, var(--gcal-blue)) 18%, transparent),
+    0 0 12px color-mix(in srgb, var(--neo-season-mark, var(--gcal-blue)) 32%, transparent);
+}
+
+/* Dark: stronger ring + brighter bloom so the glow reads on a dark cell. */
+.dark .month-view.soft-style .day-cell.today:not(.other-month),
+.dark .day-cell.today:not(.other-month) {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--neo-season-mark, var(--gcal-blue)) 72%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--neo-season-mark, var(--gcal-blue)) 40%, transparent),
+    0 0 14px color-mix(in srgb, var(--neo-season-mark, var(--gcal-blue)) 55%, transparent),
+    0 0 28px color-mix(in srgb, var(--neo-season-wash, var(--gcal-blue)) 28%, transparent);
+}
+
+.month-view.soft-style .day-cell.today.selected:not(.other-month),
+.dark .month-view.soft-style .day-cell.today.selected:not(.other-month),
+.dark .day-cell.today.selected:not(.other-month) {
   box-shadow: none;
 }
 

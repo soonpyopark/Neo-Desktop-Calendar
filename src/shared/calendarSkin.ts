@@ -196,18 +196,28 @@ export function matchSkinPreset(
   return found?.id ?? null
 }
 
+/**
+ * Apply a named preset. Always writes both light and dark for the same id so
+ * switching color scheme keeps the chosen mood (포인트 색 포함).
+ * `scheme` is kept for callers / active-card matching; both buckets update.
+ */
 export function applySkinPreset(
   skin: CalendarSkin,
   scheme: 'light' | 'dark',
   presetId: string
 ): CalendarSkin {
-  const preset = skinPresetsFor(scheme).find((item) => item.id === presetId)
-  if (!preset) return normalizeSkin(skin)
+  void scheme
+  const light = SKIN_PRESETS_LIGHT.find((item) => item.id === presetId)
+  const dark = SKIN_PRESETS_DARK.find((item) => item.id === presetId)
+  if (!light || !dark) return normalizeSkin(skin)
   // Default = drop overrides so theme CSS tokens stay in charge.
-  if (preset.id === 'default') {
-    return normalizeSkin({ ...skin, [scheme]: {} })
+  if (presetId === 'default') {
+    return normalizeSkin({ light: {}, dark: {} })
   }
-  return normalizeSkin({ ...skin, [scheme]: { ...preset.tokens } })
+  return normalizeSkin({
+    light: { ...light.tokens },
+    dark: { ...dark.tokens }
+  })
 }
 
 function normalizeTokens(input: unknown): SkinTokens {

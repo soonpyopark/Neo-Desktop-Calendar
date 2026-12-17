@@ -9,6 +9,10 @@ import { InteractionUI } from './InteractionUI'
 import { useAppDialog } from './AppDialogProvider'
 import { confirmAndSwitchAgentToLocal, useAgentStatus } from './AgentModeSettings'
 import { APP_NAME } from '../../../shared/constants'
+import {
+  calendarSeasonFromDate,
+  type CalendarSeason
+} from '../../../shared/season'
 
 export type LoginDialogProps = {
   open: boolean
@@ -26,8 +30,7 @@ export type LoginDialogProps = {
   onSubmit: (loginId: string, password: string, remember: boolean) => void | Promise<void>
 }
 
-/** Meteorological seasons (Korea): 3–5 spring, 6–8 summer, 9–11 autumn, 12–2 winter. */
-export type LoginSeason = 'spring' | 'summer' | 'autumn' | 'winter'
+export type LoginSeason = CalendarSeason
 
 const LOGIN_SEASON_TAGLINE: Record<LoginSeason, string> = {
   spring: '새싹처럼 가벼운 하루의 시작',
@@ -37,11 +40,7 @@ const LOGIN_SEASON_TAGLINE: Record<LoginSeason, string> = {
 }
 
 export function loginSeasonFromDate(date: Date = new Date()): LoginSeason {
-  const month = date.getMonth() + 1
-  if (month >= 3 && month <= 5) return 'spring'
-  if (month >= 6 && month <= 8) return 'summer'
-  if (month >= 9 && month <= 11) return 'autumn'
-  return 'winter'
+  return calendarSeasonFromDate(date)
 }
 
 function buildLoginMiniMonth(date: Date): {

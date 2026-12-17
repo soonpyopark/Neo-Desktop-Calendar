@@ -137,8 +137,8 @@ export function SkinSettingsFields({
     <fieldset className="mt-8 border-0 p-0">
       <legend className="mb-3 text-[22px] font-normal text-gcal-heading">사용자 스킨</legend>
       <p className="mb-4 text-sm text-gcal-muted">
-        지금 화면의 {schemeLabel(effective)} 기본 스킨을 쓰거나, 아래에서 색을 직접 바꿀 수 있어요. 라이트와 다크는
-        따로 저장됩니다.
+        프리셋을 고르면 라이트와 다크가 같은 분위기로 함께 맞춰져요. 아래에서 색을 직접 바꾸면 지금 화면의{' '}
+        {schemeLabel(effective)}만 바뀝니다.
         {canEyeDrop
           ? ' 스포이드는 화면 전체(다른 창·바탕화면)에서 색을 집을 수 있어요.'
           : null}

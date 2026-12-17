@@ -408,8 +408,8 @@ export function HeaderToolbarMoreMenu(props: HeaderToolbarMoreMenuProps): ReactE
             </InteractionUI>
           </div>
 
-          <div className="header-toolbar-more-section" role="group" aria-label="표시 옵션">
-            <p className="header-toolbar-more-label">표시</p>
+          <div className="header-toolbar-more-section" role="group" aria-label="글자 옵션">
+            <p className="header-toolbar-more-label">글자</p>
             <div className="header-toolbar-more-adjust">
               <div className="header-toolbar-more-adjust-row" role="group" aria-label="크기">
                 <InteractionUI

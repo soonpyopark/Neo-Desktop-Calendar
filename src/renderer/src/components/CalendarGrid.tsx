@@ -43,6 +43,7 @@ import {
   mergeSortOrderByDay
 } from '../../../shared/mdcExport/eventBarFormat.js'
 import { LoginDialog } from './LoginDialog'
+import { calendarSeasonFromDate } from '../../../shared/season'
 import {
   hasBrowserAuthToken,
   isBrowserNeoCalendarHost,
@@ -632,6 +633,9 @@ export function CalendarGrid({
   const periodHeaderRef = useRef<HTMLDivElement | null>(null)
   const periodRowScroll = usePeriodRowScroll(true, periodHeaderRef)
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+  /** Brief enter animation after prev/next/today month (or year) jumps. */
+  const [periodMotion, setPeriodMotion] = useState<'none' | 'forward' | 'back'>('none')
+  const periodMotionKeyRef = useRef('')
 
   const monthBodyRef = useRef<HTMLDivElement | null>(null)
   const fullMonthBodyRef = useRef<HTMLDivElement | null>(null)
@@ -862,6 +866,25 @@ export function CalendarGrid({
 
   const year = viewDate.getFullYear()
   const month = viewDate.getMonth()
+  const calendarSeason = calendarSeasonFromDate(viewDate)
+
+  useEffect(() => {
+    const key = `${viewMode}:${year}-${month}`
+    const prev = periodMotionKeyRef.current
+    if (!prev) {
+      periodMotionKeyRef.current = key
+      return
+    }
+    if (prev === key) return
+    const prevMonthPart = prev.slice(prev.indexOf(':') + 1)
+    const [py, pm] = prevMonthPart.split('-').map(Number)
+    const dir = year * 12 + month >= py * 12 + pm ? 'forward' : 'back'
+    periodMotionKeyRef.current = key
+    setPeriodMotion(dir)
+    const timer = window.setTimeout(() => setPeriodMotion('none'), 170)
+    return () => window.clearTimeout(timer)
+  }, [viewMode, year, month])
+
   const compactMonthPreference = store.settings.viewOptions.monthDisplayRange === 'four-weeks'
   const fourWeekMonth = viewMode === 'month' && compactMonthPreference
   const monthWeekCount = getWeeksInMonth(year, month, weekStartsOn)
@@ -2839,7 +2862,14 @@ export function CalendarGrid({
   goToMonthViewRef.current = goToMonthView
 
   const renderYearView = (): ReactElement => (
-    <div ref={yearBodyRef} className="year-view flex-1">
+    <div
+      ref={yearBodyRef}
+      className={cn(
+        'year-view flex-1',
+        periodMotion === 'forward' && 'is-period-enter-forward',
+        periodMotion === 'back' && 'is-period-enter-back'
+      )}
+    >
       {Array.from({ length: 12 }, (_, monthIndex) => {
         const weeks = buildMonthWeeks(year, monthIndex, weekStartsOn)
         return (
@@ -3003,6 +3033,7 @@ export function CalendarGrid({
         softStyle && 'is-soft-style',
         headerCollapsed && 'is-header-collapsed'
       )}
+      data-season={calendarSeason}
       style={
         {
           '--event-letter-spacing': `${eventLetterSpacing}em`,
@@ -3396,7 +3427,9 @@ export function CalendarGrid({
             softStyle && 'soft-style',
             weekStartsOn === 1 && 'week-starts-monday',
             eventsHidden && 'is-events-hidden',
-            completedHidden && 'is-completed-hidden'
+            completedHidden && 'is-completed-hidden',
+            periodMotion === 'forward' && 'is-period-enter-forward',
+            periodMotion === 'back' && 'is-period-enter-back'
           )}
           style={eventLayoutCssVars as CSSProperties}
         >
@@ -3433,7 +3466,9 @@ export function CalendarGrid({
             softStyle && 'soft-style',
             weekStartsOn === 1 && 'week-starts-monday',
             eventsHidden && 'is-events-hidden',
-            completedHidden && 'is-completed-hidden'
+            completedHidden && 'is-completed-hidden',
+            periodMotion === 'forward' && 'is-period-enter-forward',
+            periodMotion === 'back' && 'is-period-enter-back'
           )}
           style={
             {
