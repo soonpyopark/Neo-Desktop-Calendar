@@ -159,7 +159,10 @@ export function SkinSettingsFields({
               <span className="skin-preset-preview" aria-hidden>
                 <span
                   className="skin-preset-preview-header"
-                  style={{ backgroundColor: preset.tokens.headerFill }}
+                  style={{
+                    backgroundColor: preset.tokens.headerFill,
+                    backgroundImage: `linear-gradient(90deg, ${preset.tokens.accent}59, transparent)`
+                  }}
                 />
                 <span
                   className="skin-preset-preview-days"

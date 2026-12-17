@@ -48,6 +48,8 @@
   --gcal-border-light: #e8eaed;
   --gcal-grid-line: #4a4d4f;
   --gcal-blue: #795548;
+  /* Soft-style gradient tint; skins may override it independently of the theme accent. */
+  --neo-soft-accent: var(--gcal-blue);
   --gcal-blue-soft: #efebe9;
   --gcal-blue-dark: #573d34;
   --gcal-green-soft: #e6f4ea;
@@ -132,6 +134,7 @@
   --gcal-border-light: #3c4043;
   --gcal-grid-line: #6b7075;
   --gcal-blue: #a89188;
+  --neo-soft-accent: var(--gcal-blue);
   --gcal-blue-soft: #3b312f;
   --gcal-blue-dark: #b5a29a;
   --gcal-red-soft: #5c2b29;
@@ -1433,7 +1436,7 @@ textarea {
 .day-list-preview-shell.is-soft-style .day-list-preview-header {
   background-image: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--gcal-blue) var(--soft-g-lo, 0%), transparent) 0%,
+    color-mix(in srgb, var(--neo-soft-accent) var(--soft-g-lo, 0%), transparent) 0%,
     transparent 50%,
     color-mix(in srgb, #ff8fb1 var(--soft-g-pink, 0%), transparent) 100%
   );
@@ -1442,7 +1445,7 @@ textarea {
 .day-list-preview-shell.is-soft-style .day-list-preview-row--head {
   background-image: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--gcal-blue) calc(var(--soft-g-lo, 0%) * 1.4), transparent) 0%,
+    color-mix(in srgb, var(--neo-soft-accent) calc(var(--soft-g-lo, 0%) * 1.4), transparent) 0%,
     transparent 100%
   );
 }
@@ -1453,7 +1456,7 @@ textarea {
     135deg,
     color-mix(in srgb, #fff var(--soft-g-hi, 0%), transparent) 0%,
     transparent 52%,
-    color-mix(in srgb, var(--gcal-blue) var(--soft-g-lo, 0%), transparent) 100%
+    color-mix(in srgb, var(--neo-soft-accent) var(--soft-g-lo, 0%), transparent) 100%
   );
 }
 
@@ -1486,7 +1489,7 @@ textarea {
     135deg,
     color-mix(in srgb, #fff var(--soft-g-hi, 0%), transparent) 0%,
     transparent 52%,
-    color-mix(in srgb, var(--gcal-blue) var(--soft-g-lo, 0%), transparent) 100%
+    color-mix(in srgb, var(--neo-soft-accent) var(--soft-g-lo, 0%), transparent) 100%
   );
 }
 
@@ -1496,7 +1499,7 @@ textarea {
     135deg,
     color-mix(in srgb, #fff var(--soft-g-hi, 0%), transparent) 0%,
     transparent 52%,
-    color-mix(in srgb, var(--gcal-blue) var(--soft-g-lo, 0%), transparent) 100%
+    color-mix(in srgb, var(--neo-soft-accent) var(--soft-g-lo, 0%), transparent) 100%
   );
 }
 
@@ -1523,7 +1526,7 @@ textarea {
   background-image:
     radial-gradient(
       circle at 18% 12%,
-      color-mix(in srgb, var(--gcal-blue) calc(var(--soft-g-lo, 0%) * 2.2), transparent) 0%,
+      color-mix(in srgb, var(--neo-soft-accent) calc(var(--soft-g-lo, 0%) * 2.2), transparent) 0%,
       transparent 70%
     ),
     linear-gradient(
@@ -1537,7 +1540,7 @@ textarea {
 .month-view.soft-style .week-number-header {
   background-image: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--gcal-blue) calc(var(--soft-g-lo, 0%) * 1.4), transparent) 0%,
+    color-mix(in srgb, var(--neo-soft-accent) calc(var(--soft-g-lo, 0%) * 1.4), transparent) 0%,
     transparent 100%
   );
 }
@@ -1546,7 +1549,7 @@ textarea {
   background-image: linear-gradient(
     160deg,
     color-mix(in srgb, #fff var(--soft-g-hi, 0%), transparent) 0%,
-    color-mix(in srgb, var(--gcal-blue) var(--soft-g-lo, 0%), transparent) 100%
+    color-mix(in srgb, var(--neo-soft-accent) var(--soft-g-lo, 0%), transparent) 100%
   );
 }
 
@@ -1555,7 +1558,7 @@ textarea {
 .neo-cal-shell.is-soft-style > .neo-mdc-chrome[data-shell-chrome='footer'] {
   background-image: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--gcal-blue) var(--soft-g-lo, 0%), transparent) 0%,
+    color-mix(in srgb, var(--neo-soft-accent) var(--soft-g-lo, 0%), transparent) 0%,
     transparent 50%,
     color-mix(in srgb, #ff8fb1 var(--soft-g-pink, 0%), transparent) 100%
   );
