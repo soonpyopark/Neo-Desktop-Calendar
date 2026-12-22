@@ -148,14 +148,12 @@ export function AppChrome({
   // Electron only (browser tab has no tray / host window to hide).
   const canHideToTray = typeof window !== 'undefined' && Boolean(window.neoCalendar?.hideToTray)
   const minimizeButtonRef = useRef<HTMLElement>(null)
-  const desktopButtonRef = useRef<HTMLElement>(null)
   const windowButtonRef = useRef<HTMLElement>(null)
   const resetButtonRef = useRef<HTMLElement>(null)
   const [logoutPending, setLogoutPending] = useState(false)
   const resetKey = `${loggedIn}|${user?.loginId ?? ''}|${collapsed}|${mode}|${embedded}`
   const logoutConfirm = useConfirmCountdown(authButtonRef, resetKey)
   const minimizeConfirm = useConfirmCountdown(minimizeButtonRef, resetKey)
-  const desktopConfirm = useConfirmCountdown(desktopButtonRef, resetKey)
   const windowConfirm = useConfirmCountdown(windowButtonRef, resetKey)
   const resetConfirm = useConfirmCountdown(resetButtonRef, resetKey)
   const logoutArmed = loggedIn && logoutConfirm.armed
@@ -176,7 +174,6 @@ export function AppChrome({
 
   const handleDesktopPress = (): void => {
     if (mode === 'desktop' || !switchReady || modeBusy) return
-    if (!desktopConfirm.press()) return
     onEnterDesktop?.()
   }
 
@@ -298,45 +295,29 @@ export function AppChrome({
         ) : null}
         {showDesktopBtn ? (
           <InteractionUI
-            ref={desktopButtonRef}
             as="button"
             type="button"
             className={cn(
               'app-chrome-minimize app-chrome-mode',
-              desktopConfirm.armed && 'is-armed',
               mode === 'desktop' && 'is-active'
             )}
             captureOnHover={captureOnHover}
             data-toolbar-action={CHROME_TOOLBAR_ACTIONS.enterDesktop}
-            aria-label={
-              desktopConfirm.armed
-                ? `${desktopConfirm.seconds}초 — 한 번 더 누르면 바탕화면 모드`
-                : '바탕화면 모드'
-            }
+            aria-label="바탕화면 모드"
             aria-pressed={mode === 'desktop'}
             title={
-              desktopConfirm.armed
-                ? `${CONFIRM_SECONDS}초 안에 한 번 더 누르면 바탕화면 모드로 전환합니다`
-                : mode === 'desktop'
-                  ? embedded
-                    ? '바탕화면 모드 — 아이콘 아래'
-                    : '바탕화면 모드 — 고정 대기 중'
-                  : !switchReady
-                    ? '잠시만 기다려 주세요'
-                    : '바탕화면 모드 — 두 번 눌러 확인'
+              mode === 'desktop'
+                ? embedded
+                  ? '바탕화면 모드 — 아이콘 아래'
+                  : '바탕화면 모드 — 고정 대기 중'
+                : !switchReady
+                  ? '잠시만 기다려 주세요'
+                  : '바탕화면 모드'
             }
             disabled={chromeBusy || mode === 'desktop' || !switchReady}
-            onBlur={desktopConfirm.cancel}
-            onKeyDown={(event) => {
-              if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
-            }}
             onClick={handleDesktopPress}
           >
-            {desktopConfirm.armed ? (
-              <span aria-live="polite">{desktopConfirm.seconds}</span>
-            ) : (
-              <DesktopModeIcon size={18} />
-            )}
+            <DesktopModeIcon size={18} />
           </InteractionUI>
         ) : null}
         {showWindowBtn ? (

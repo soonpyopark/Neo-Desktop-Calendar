@@ -355,14 +355,15 @@ export class PanelWindowManager {
     } else if (slot === 'eventEditor') {
       // Close detail under the editor, but keep quickEdit so delete-cancel / editor X
       // can return to the day list (desktop + window floating panels).
-      this.closeExclusiveChromeExcept()
+      // Keep 세로보기 open — it is a user-owned reading surface under the editor.
+      this.closeExclusiveChromeExcept('dayListPreview')
       this.evictSlot('eventDetail')
     } else if (slot === 'quickEdit') {
-      this.closeExclusiveChromeExcept()
+      this.closeExclusiveChromeExcept('dayListPreview')
       this.evictSlot('eventDetail')
       this.evictSlot('eventEditor')
     } else if (slot === 'eventDetail') {
-      this.closeExclusiveChromeExcept()
+      this.closeExclusiveChromeExcept('dayListPreview')
     }
 
     this.evictSlot(slot)
@@ -593,6 +594,19 @@ export class PanelWindowManager {
       }
     }
     return false
+  }
+
+  private isPointInsideSlot(slot: PanelSlot, pt: ScreenPoint): boolean {
+    const entry = this.entriesBySlot.get(slot)
+    if (!entry || !isWinAlive(entry.win)) return false
+    const bounds = winBounds(entry.win)
+    if (!bounds) return false
+    return (
+      pt.x >= bounds.x
+      && pt.y >= bounds.y
+      && pt.x < bounds.x + bounds.width
+      && pt.y < bounds.y + bounds.height
+    )
   }
 
   /**
@@ -920,12 +934,24 @@ export class PanelWindowManager {
     if (Date.now() < this.outsideBlockedUntil) return
     // Principle #5: other apps / Explorer folders must not dismiss calendar UI.
     if (this.options.isForeignAppAtPoint?.(pt)) return
+
+    const hasEditor = this.entriesBySlot.has('eventEditor')
+    // Click on 세로보기 (not the editor window) → dismiss the detail editor.
+    // Dates live in dayListPreview; without this, isPointInsideAnyPanel would keep the editor open.
+    if (
+      hasEditor
+      && this.isPointInsideSlot('dayListPreview', pt)
+      && !this.isPointInsideSlot('eventEditor', pt)
+    ) {
+      this.softDismissEventEditor()
+      return
+    }
+
     if (this.isPointInsideAnyPanel(pt)) return
 
     // Match inline DayQuickEdit outside-click: close the day-list stack (quickEdit, eventDetail,
     // and the full event editor). Editors save-if-dirty first. settings / dayListPreview / login
     // stay open (explicit close only).
-    const hasEditor = this.entriesBySlot.has('eventEditor')
     if (
       !this.entriesBySlot.has('quickEdit')
       && !this.entriesBySlot.has('eventDetail')

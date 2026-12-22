@@ -1920,10 +1920,10 @@ export function CalendarGrid({
         },
         anchorRect
       )
-      dismissSiblingOverlays('quickEdit')
+      dismissSiblingOverlays(['quickEdit', 'dayListPreview'])
       return
     }
-    dismissSiblingOverlays('quickEdit')
+    dismissSiblingOverlays(['quickEdit', 'dayListPreview'])
     setInlineFrontPanel('quickEdit')
     setQuickEdit({
       dateKey: cell.dateKey,
@@ -2456,8 +2456,8 @@ export function CalendarGrid({
         },
         panelAnchor
       )
-      // Keep quickEdit under detail (same as floating beforeOpenSlot).
-      dismissSiblingOverlays(['eventDetail', 'quickEdit'])
+      // Keep quickEdit + 세로보기 under detail (same as floating beforeOpenSlot).
+      dismissSiblingOverlays(['eventDetail', 'quickEdit', 'dayListPreview'])
       return
     }
     // Browser + unlocked desktop (inline): same title click again closes detail.
@@ -2469,7 +2469,7 @@ export function CalendarGrid({
         return
       }
     }
-    dismissSiblingOverlays(['eventDetail', 'quickEdit'])
+    dismissSiblingOverlays(['eventDetail', 'quickEdit', 'dayListPreview'])
     setInlineFrontPanel('eventDetail')
     setEventPopover({
       event,
@@ -2570,7 +2570,7 @@ export function CalendarGrid({
       setEventPopover(null)
       setScopeDialog(null)
       setPendingDelete(null)
-      // Keep floating quickEdit under the editor (panel manager no longer evicts it).
+      // Keep floating quickEdit + 세로보기 under the editor.
       openEmbeddedPanel({
         kind: 'eventEditor',
         eventId: event?.id ?? null,
@@ -2585,14 +2585,14 @@ export function CalendarGrid({
             ? { dateKey: quickEdit.dateKey, anchor: quickEdit.anchorRect }
             : null
       })
-      dismissSiblingOverlays(['eventEditor', 'quickEdit'])
+      dismissSiblingOverlays(['eventEditor', 'quickEdit', 'dayListPreview'])
       return
     }
     setEventPopover(null)
-    // Keep inline quickEdit mounted so delete-cancel / editor X can return to it.
+    // Keep inline quickEdit + 세로보기 mounted under the editor.
     setScopeDialog(null)
     setPendingDelete(null)
-    dismissSiblingOverlays(['eventEditor', 'quickEdit'])
+    dismissSiblingOverlays(['eventEditor', 'quickEdit', 'dayListPreview'])
 
     if (event) {
       const master = findMasterEvent(event)
