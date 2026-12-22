@@ -1714,10 +1714,10 @@ textarea {
   right: 8px;
   z-index: 2;
   font-family: 'Segoe UI Symbol', 'Apple Symbols', sans-serif;
-  font-size: calc(clamp(9px, 1.3vh, 12px) * var(--event-density, 1));
+  font-size: calc(clamp(12px, 1.7vh, 16px) * var(--event-density, 1));
   line-height: 1;
-  color: color-mix(in srgb, var(--neo-season-mark, var(--gcal-blue)) 72%, #ff8fb1);
-  opacity: 0.9;
+  color: #e11d48;
+  opacity: 0.95;
   pointer-events: none;
 }
 
