@@ -47,7 +47,6 @@ export type MonthDayCellProps = {
   wrapEventTitles: boolean
   eventsHidden?: boolean
   completedHidden?: boolean
-  completedShowCheckMark?: boolean
   completedShowStrikethrough?: boolean
   canEdit?: boolean
   tall?: boolean
@@ -77,7 +76,6 @@ export function MonthDayCell({
   wrapEventTitles,
   eventsHidden = false,
   completedHidden = false,
-  completedShowCheckMark = true,
   completedShowStrikethrough = true,
   canEdit = true,
   tall = false,
@@ -251,7 +249,6 @@ export function MonthDayCell({
           shapeId={event.markerShape}
           color={accent}
           variant="bar"
-          completedCheck={Boolean(event.completed && completedShowCheckMark)}
         />
         {wrapTitles && label ? (
           <span className="event-title">

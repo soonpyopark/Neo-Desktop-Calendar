@@ -390,6 +390,11 @@ textarea {
   color: var(--gcal-blue);
 }
 
+.app-chrome-layout .app-chrome-auth .app-chrome-mode.is-active:not(.is-armed) {
+  color: var(--gcal-blue);
+  background: color-mix(in srgb, var(--gcal-blue) 10%, transparent);
+}
+
 .app-chrome-layout .app-chrome-auth .app-chrome-close.is-armed {
   background: color-mix(in srgb, var(--gcal-sunday) 14%, transparent);
   color: var(--gcal-sunday);
@@ -1392,16 +1397,23 @@ textarea {
  * - selected → solid 2px frame (active cell)
  * - date-highlight → star beside lunar only (does not compete with frames)
  */
+.neo-cal-shell {
+  /* Today cell ring / bloom — soft warm orange (readable, not harsh). */
+  --neo-today-glow: #f0a05a;
+  --neo-today-glow-hi: #f5c89a;
+}
+
 .day-cell.today:not(.other-month) {
   z-index: 1;
   background-image: linear-gradient(
-    color-mix(in srgb, var(--gcal-blue) 8%, transparent),
-    color-mix(in srgb, var(--gcal-blue) 8%, transparent)
+    color-mix(in srgb, var(--neo-today-glow) 8%, transparent),
+    color-mix(in srgb, var(--neo-today-glow) 8%, transparent)
   );
   box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--gcal-blue) 55%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--gcal-blue) 22%, transparent),
-    0 0 10px color-mix(in srgb, var(--gcal-blue) 28%, transparent);
+    inset 0 0 0 1.5px color-mix(in srgb, var(--neo-today-glow) 62%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--neo-today-glow) 32%, transparent),
+    0 0 12px color-mix(in srgb, var(--neo-today-glow) 40%, transparent),
+    0 0 22px color-mix(in srgb, var(--neo-today-glow-hi) 26%, transparent);
 }
 
 .day-cell.today.selected {
@@ -1424,12 +1436,12 @@ textarea {
   min-width: calc(clamp(15px, 1.95vh, 18px) * var(--event-density, 1));
   aspect-ratio: 1;
   border-radius: 50%;
-  background: var(--gcal-blue);
-  color: var(--gcal-page-solid);
+  background: color-mix(in srgb, var(--neo-today-glow) 88%, #fff);
+  color: #fff;
   font-weight: 600;
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--gcal-blue) 40%, transparent),
-    0 0 6px color-mix(in srgb, var(--gcal-blue) 35%, transparent);
+    0 0 0 1px color-mix(in srgb, var(--neo-today-glow) 42%, transparent),
+    0 0 8px color-mix(in srgb, var(--neo-today-glow) 40%, transparent);
 }
 
 /*
@@ -1588,12 +1600,12 @@ textarea {
   background-image:
     radial-gradient(
       circle at 18% 12%,
-      color-mix(in srgb, var(--neo-soft-accent) calc(var(--soft-g-lo, 0%) * 2.2), transparent) 0%,
+      color-mix(in srgb, var(--neo-today-glow-hi) 28%, transparent) 0%,
       transparent 70%
     ),
     linear-gradient(
-      color-mix(in srgb, var(--gcal-blue) 8%, transparent),
-      color-mix(in srgb, var(--gcal-blue) 8%, transparent)
+      color-mix(in srgb, var(--neo-today-glow) 10%, transparent),
+      color-mix(in srgb, var(--neo-today-glow) 10%, transparent)
     );
 }
 
@@ -1691,7 +1703,7 @@ textarea {
 .month-view.soft-style .day-cell.today .day-number .solar {
   border-radius: var(--soft-today-badge);
   font-weight: 400;
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--gcal-blue) 45%, transparent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--neo-today-glow) 55%, transparent);
 }
 
 /* Today heart — skipped on narrow Sat/Sun columns so it never crowds the date. */
@@ -2030,19 +2042,20 @@ textarea {
 /* Soft style today: keep a soft outer glow (selection frame still wins when selected). */
 .month-view.soft-style .day-cell.today:not(.other-month) {
   box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--neo-season-mark, var(--gcal-blue)) 42%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--neo-season-mark, var(--gcal-blue)) 18%, transparent),
-    0 0 12px color-mix(in srgb, var(--neo-season-mark, var(--gcal-blue)) 32%, transparent);
+    inset 0 0 0 1.5px color-mix(in srgb, var(--neo-today-glow) 68%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--neo-today-glow) 36%, transparent),
+    0 0 14px color-mix(in srgb, var(--neo-today-glow) 44%, transparent),
+    0 0 26px color-mix(in srgb, var(--neo-today-glow-hi) 28%, transparent);
 }
 
-/* Dark: stronger ring + brighter bloom so the glow reads on a dark cell. */
+/* Dark: a bit stronger so the soft orange still reads on a dark cell. */
 .dark .month-view.soft-style .day-cell.today:not(.other-month),
 .dark .day-cell.today:not(.other-month) {
   box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--neo-season-mark, var(--gcal-blue)) 72%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--neo-season-mark, var(--gcal-blue)) 40%, transparent),
-    0 0 14px color-mix(in srgb, var(--neo-season-mark, var(--gcal-blue)) 55%, transparent),
-    0 0 28px color-mix(in srgb, var(--neo-season-wash, var(--gcal-blue)) 28%, transparent);
+    inset 0 0 0 1.5px color-mix(in srgb, var(--neo-today-glow) 78%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--neo-today-glow-hi) 42%, transparent),
+    0 0 16px color-mix(in srgb, var(--neo-today-glow) 55%, transparent),
+    0 0 32px color-mix(in srgb, var(--neo-today-glow-hi) 32%, transparent);
 }
 
 .month-view.soft-style .day-cell.today.selected:not(.other-month),

@@ -47,7 +47,6 @@ import type {
   ViewOptions
 } from '../../../shared/calendarTypes'
 import { normalizeSkin, type CalendarSkin } from '../../../shared/calendarSkin'
-import { normalizeHeaderTitle } from '../../../shared/headerTitle'
 import type { AppSettings, AuthUser, OpacityPreviewPatch } from '../../../shared/ipc'
 import { isSuperAdminUser } from '../../../shared/members'
 import {
@@ -219,7 +218,6 @@ function ViewOptionsPanel({
   const [showWeekNumbers, setShowWeekNumbers] = useState(vo.showWeekNumbers !== false)
   const [weekStartsOnSunday, setWeekStartsOnSunday] = useState(vo.weekStartsOnSunday !== false)
   const [roundedCorners, setRoundedCorners] = useState(Boolean(vo.roundedCorners))
-  const headerTitle = normalizeHeaderTitle(vo.headerTitle)
   const [colorScheme, setColorScheme] = useState<ColorScheme>(() => getColorScheme(vo))
   const [accentColor, setAccentColor] = useState(() =>
     normalizeAccentColor(vo.accentColor)
@@ -272,14 +270,6 @@ function ViewOptionsPanel({
     await onPatchStore({ viewOptions: next })
     await onSaveApp({
       weekStartsOn: next.weekStartsOnSunday ? 0 : 1
-    })
-  }
-
-  const setHeaderTitleVisible = (enabled: boolean): void => {
-    void onPatchStore({
-      viewOptions: { ...vo, headerTitle: { ...headerTitle, enabled } }
-    }).catch(async (error) => {
-      await alert(error instanceof Error ? error.message : '헤더 표시를 저장하지 못했습니다.')
     })
   }
 
@@ -353,27 +343,6 @@ function ViewOptionsPanel({
       </fieldset>
 
       <fieldset className="mt-6 space-y-3 border-0 p-0">
-        <legend className="mb-3 text-sm font-semibold text-gcal-heading">일정 표시</legend>
-        <label className="flex items-center gap-2.5 text-sm text-gcal-body">
-          <input
-            type="checkbox"
-            checked={vo.wrapEventTitles !== false}
-            onChange={(e) => {
-              void onPatchStore({ viewOptions: { wrapEventTitles: e.target.checked } }).catch(
-                async (error) => {
-                  await alert(error instanceof Error ? error.message : '줄바꿈 설정을 저장하지 못했습니다.')
-                }
-              )
-            }}
-          />
-          <span>
-            일정 제목 줄바꿈
-            <span className="text-gcal-muted"> (월간·주간 보기에서 긴 제목을 여러 줄로 표시)</span>
-          </span>
-        </label>
-      </fieldset>
-
-      <fieldset className="mt-6 space-y-3 border-0 p-0">
         <legend className="mb-3 text-sm font-semibold text-gcal-heading">화면 모양</legend>
         <label className="flex items-center gap-2.5 text-sm text-gcal-body">
           <input
@@ -407,20 +376,6 @@ function ViewOptionsPanel({
           <span>
             소프트 스타일
             <span className="text-gcal-muted"> (알약형 일정, 오늘 표시 장식, 은은한 그라데이션)</span>
-          </span>
-        </label>
-        <label className="flex items-center gap-2.5 text-sm text-gcal-body">
-          <input
-            type="checkbox"
-            checked={!headerTitle.enabled}
-            onChange={(e) => setHeaderTitleVisible(!e.target.checked)}
-          />
-          <span>
-            헤더를 한 줄로 접기
-            <span className="text-gcal-muted">
-              {' '}
-              (체크 해제 시 캘린더 제목 표시)
-            </span>
           </span>
         </label>
       </fieldset>

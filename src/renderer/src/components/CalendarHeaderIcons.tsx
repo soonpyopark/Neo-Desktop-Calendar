@@ -350,9 +350,9 @@ export function SettingsIcon(): ReactElement {
   )
 }
 
-export function DesktopModeIcon(): ReactElement {
+export function DesktopModeIcon({ size = 20 }: { size?: number }): ReactElement {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
       <path
         fill="currentColor"
         d="M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7l-2 3v1h8v-1l-2-3h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2m0 12H3V4h18v10z"
@@ -361,9 +361,9 @@ export function DesktopModeIcon(): ReactElement {
   )
 }
 
-export function WindowModeIcon(): ReactElement {
+export function WindowModeIcon({ size = 20 }: { size?: number }): ReactElement {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
       <path
         fill="currentColor"
         d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m0 16H5V8h14v11z"
@@ -372,9 +372,9 @@ export function WindowModeIcon(): ReactElement {
   )
 }
 
-export function ResetWindowSizeIcon(): ReactElement {
+export function ResetWindowSizeIcon({ size = 20 }: { size?: number }): ReactElement {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
       <path
         d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"
         fill="none"

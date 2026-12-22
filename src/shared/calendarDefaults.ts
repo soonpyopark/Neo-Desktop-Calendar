@@ -129,7 +129,6 @@ export function createDefaultSettings(): StoreSettings {
       runAtStartup: true,
       eventsHidden: false,
       completedHidden: false,
-      completedShowCheckMark: true,
       completedShowStrikethrough: true
     },
     holidaysKr: {

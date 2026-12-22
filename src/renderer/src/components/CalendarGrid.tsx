@@ -844,7 +844,6 @@ export function CalendarGrid({
 
   const eventsHidden = store.settings.viewOptions.eventsHidden
   const completedHidden = store.settings.viewOptions.completedHidden
-  const completedShowCheckMark = store.settings.viewOptions.completedShowCheckMark !== false
   const completedShowStrikethrough =
     store.settings.viewOptions.completedShowStrikethrough !== false
   const headerTitle = normalizeHeaderTitle(store.settings.viewOptions.headerTitle)
@@ -2724,8 +2723,8 @@ export function CalendarGrid({
   const setViewFlag = (patch: {
     eventsHidden?: boolean
     completedHidden?: boolean
-    completedShowCheckMark?: boolean
     completedShowStrikethrough?: boolean
+    wrapEventTitles?: boolean
     eventDensity?: number
     eventLetterSpacing?: number
     eventLetterWidth?: number
@@ -2839,7 +2838,6 @@ export function CalendarGrid({
         wrapEventTitles={store.settings.viewOptions.wrapEventTitles !== false}
         eventsHidden={eventsHidden}
         completedHidden={completedHidden}
-        completedShowCheckMark={completedShowCheckMark}
         completedShowStrikethrough={completedShowStrikethrough}
         canEdit={canEdit}
         tall={options?.tall}
@@ -3067,6 +3065,20 @@ export function CalendarGrid({
           onHeaderTitleEdit={openHeaderTitleEditor}
           onAuthToggle={handleAuthToggle}
           onLoginRequired={promptLogin}
+          supportsDesktopEmbed={supportsDesktopEmbed}
+          modeBusy={modeBusy}
+          switchReady={switchReady}
+          onEnterDesktop={() => {
+            void enterDesktop()
+          }}
+          onEnterWindow={() => {
+            void enterWindow()
+          }}
+          isBrowserHost={isBrowserHost}
+          canResetAppearance={canResetAppearance}
+          onResetAppearance={() => {
+            void resetAppearance()
+          }}
           periodToolbar={
         <div
           ref={periodHeaderRef}
@@ -3246,22 +3258,6 @@ export function CalendarGrid({
             >
               <PortraitPreviewIcon />
             </InteractionUI>
-            <InteractionUI
-              as="button"
-              className={cn(
-                toolbarIconBtnClass,
-                settingsOpen && toolbarIconBtnActiveClass,
-                !canEdit && LOGIN_MUTED_CLASS
-              )}
-              captureOnHover={captureToolbarOnHover}
-              data-toolbar-action={CHROME_TOOLBAR_ACTIONS.settings}
-              aria-label="설정"
-              aria-pressed={settingsOpen}
-              title={!canEdit ? LOGIN_REQUIRED_TITLE : '설정'}
-              onClick={openSettingsPanel}
-            >
-              <SettingsIcon />
-            </InteractionUI>
             <HeaderToolbarMoreMenu
               open={moreMenuOpen}
               onOpenChange={openMoreMenu}
@@ -3271,15 +3267,17 @@ export function CalendarGrid({
               requireEdit={requireEdit}
               eventsHidden={eventsHidden}
               completedHidden={completedHidden}
-              completedShowCheckMark={completedShowCheckMark}
               completedShowStrikethrough={completedShowStrikethrough}
+              wrapEventTitles={store.settings.viewOptions.wrapEventTitles !== false}
               onToggleEvents={() => setViewFlag({ eventsHidden: !eventsHidden })}
               onToggleCompleted={() => setViewFlag({ completedHidden: !completedHidden })}
-              onToggleCompletedShowCheckMark={() =>
-                setViewFlag({ completedShowCheckMark: !completedShowCheckMark })
-              }
               onToggleCompletedShowStrikethrough={() =>
                 setViewFlag({ completedShowStrikethrough: !completedShowStrikethrough })
+              }
+              onToggleWrapEventTitles={() =>
+                setViewFlag({
+                  wrapEventTitles: !(store.settings.viewOptions.wrapEventTitles !== false)
+                })
               }
               webEditUrl={webEditUrl}
               webEditIsAgent={Boolean(agentStatus?.origin)}
@@ -3317,23 +3315,23 @@ export function CalendarGrid({
               onOpenExport={handleOpenExport}
               footerHelpOpen={footerHelpOpen}
               onOpenFooterHelp={openFooterHelp}
-              supportsDesktopEmbed={supportsDesktopEmbed}
-              mode={mode}
-              modeBusy={modeBusy}
-              switchReady={switchReady}
-              embedded={embedded}
-              onEnterDesktop={() => {
-                void enterDesktop()
-              }}
-              onEnterWindow={() => {
-                void enterWindow()
-              }}
-              isBrowserHost={isBrowserHost}
-              canResetAppearance={canResetAppearance}
-              onResetAppearance={() => {
-                void resetAppearance()
-              }}
             />
+            <InteractionUI
+              as="button"
+              className={cn(
+                toolbarIconBtnClass,
+                settingsOpen && toolbarIconBtnActiveClass,
+                !canEdit && LOGIN_MUTED_CLASS
+              )}
+              captureOnHover={captureToolbarOnHover}
+              data-toolbar-action={CHROME_TOOLBAR_ACTIONS.settings}
+              aria-label="설정"
+              aria-pressed={settingsOpen}
+              title={!canEdit ? LOGIN_REQUIRED_TITLE : '설정'}
+              onClick={openSettingsPanel}
+            >
+              <SettingsIcon />
+            </InteractionUI>
             <InteractionUI
               as="button"
               className={cn(toolbarIconBtnClass, headerCollapsed && toolbarIconBtnActiveClass)}
@@ -3737,7 +3735,6 @@ export function CalendarGrid({
           eventDensity={eventDensity}
           eventLetterSpacing={eventLetterSpacing}
           eventLetterWidth={eventLetterWidth}
-          completedShowCheckMark={completedShowCheckMark}
           completedShowStrikethrough={completedShowStrikethrough}
           zIndex={inlineQuickEditZ}
           onRaise={() => setInlineFrontPanel('quickEdit')}

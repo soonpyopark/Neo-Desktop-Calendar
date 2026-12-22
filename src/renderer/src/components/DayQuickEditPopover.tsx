@@ -122,7 +122,6 @@ export type DayQuickEditPopoverProps = {
   /** Event-title scaleX (narrow/wide A toolbar). */
   eventLetterWidth?: number
   /** Completed events: replace leading mark with a check icon. */
-  completedShowCheckMark?: boolean
   /** Completed events: strikethrough on the title. */
   completedShowStrikethrough?: boolean
   onClose: () => void
@@ -295,7 +294,6 @@ export function DayQuickEditPopover({
   eventDensity = 1,
   eventLetterSpacing,
   eventLetterWidth,
-  completedShowCheckMark = true,
   completedShowStrikethrough = true,
   onClose,
   onCreate,
@@ -1144,7 +1142,6 @@ export function DayQuickEditPopover({
                           variant="dot"
                           className="shrink-0"
                           title={cal?.name}
-                          completedCheck={Boolean(completed && completedShowCheckMark)}
                         />
                       </span>
                       <span className="day-quick-edit-item-main">

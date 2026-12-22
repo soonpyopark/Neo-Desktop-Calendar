@@ -16,15 +16,12 @@ import {
   iconBtnDisabledClass
 } from '../lib/headerButtonClasses'
 import {
-  DesktopModeIcon,
   ExportIcon,
   HelpIcon,
   HideCompletedCheckIcon,
   HideEventsEyeIcon,
   MoreHorizIcon,
-  ResetWindowSizeIcon,
-  WebBrowserIcon,
-  WindowModeIcon
+  WebBrowserIcon
 } from './CalendarHeaderIcons'
 
 function cn(...parts: Array<string | false | null | undefined>): string {
@@ -45,12 +42,12 @@ export type HeaderToolbarMoreMenuProps = {
   requireEdit: () => boolean
   eventsHidden: boolean
   completedHidden: boolean
-  completedShowCheckMark: boolean
   completedShowStrikethrough: boolean
+  wrapEventTitles: boolean
   onToggleEvents: () => void
   onToggleCompleted: () => void
-  onToggleCompletedShowCheckMark: () => void
   onToggleCompletedShowStrikethrough: () => void
+  onToggleWrapEventTitles: () => void
   webEditUrl: string | null | undefined
   /** True when the URL points at the agent server (not this PC’s local web server). */
   webEditIsAgent?: boolean
@@ -80,16 +77,6 @@ export type HeaderToolbarMoreMenuProps = {
   onOpenExport: () => void
   footerHelpOpen: boolean
   onOpenFooterHelp: () => void
-  supportsDesktopEmbed: boolean
-  mode: 'desktop' | 'window' | string
-  modeBusy: boolean
-  switchReady: boolean
-  embedded?: boolean
-  onEnterDesktop: () => void
-  onEnterWindow: () => void
-  isBrowserHost: boolean
-  canResetAppearance: boolean
-  onResetAppearance: () => void
 }
 
 export function HeaderToolbarMoreMenu(props: HeaderToolbarMoreMenuProps): ReactElement {
@@ -102,12 +89,12 @@ export function HeaderToolbarMoreMenu(props: HeaderToolbarMoreMenuProps): ReactE
     requireEdit,
     eventsHidden,
     completedHidden,
-    completedShowCheckMark,
     completedShowStrikethrough,
+    wrapEventTitles,
     onToggleEvents,
     onToggleCompleted,
-    onToggleCompletedShowCheckMark,
     onToggleCompletedShowStrikethrough,
+    onToggleWrapEventTitles,
     webEditUrl,
     webEditIsAgent = false,
     onOpenWebEditor,
@@ -135,17 +122,7 @@ export function HeaderToolbarMoreMenu(props: HeaderToolbarMoreMenuProps): ReactE
     exportOptionsOpen,
     onOpenExport,
     footerHelpOpen,
-    onOpenFooterHelp,
-    supportsDesktopEmbed,
-    mode,
-    modeBusy,
-    switchReady,
-    embedded,
-    onEnterDesktop,
-    onEnterWindow,
-    isBrowserHost,
-    canResetAppearance,
-    onResetAppearance
+    onOpenFooterHelp
   } = props
 
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -303,41 +280,6 @@ export function HeaderToolbarMoreMenu(props: HeaderToolbarMoreMenuProps): ReactE
               role="menuitemcheckbox"
               className={cn(
                 'header-toolbar-more-row',
-                completedShowCheckMark && 'is-danger',
-                !canEdit && LOGIN_MUTED_CLASS
-              )}
-              captureOnHover={captureOnHover}
-              data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.toggleCompletedShowCheckMark}
-              aria-checked={completedShowCheckMark}
-              title={
-                !canEdit
-                  ? LOGIN_REQUIRED_TITLE
-                  : completedShowCheckMark
-                    ? '완료 일정의 체크 아이콘 표시를 끕니다'
-                    : '완료 일정의 마크를 체크 아이콘으로 표시합니다'
-              }
-              onClick={() => {
-                if (!requireEdit()) return
-                onToggleCompletedShowCheckMark()
-              }}
-            >
-              <span
-                className={cn(iconBtn, completedShowCheckMark && toolbarIconBtnDangerActiveClass)}
-              >
-                <HideCompletedCheckIcon checked={completedShowCheckMark} />
-              </span>
-              <span>
-                {completedShowCheckMark
-                  ? '완료 일정 체크 표시 끄기'
-                  : '완료 일정 체크 표시 켜기'}
-              </span>
-            </InteractionUI>
-            <InteractionUI
-              as="button"
-              type="button"
-              role="menuitemcheckbox"
-              className={cn(
-                'header-toolbar-more-row',
                 completedShowStrikethrough && 'is-danger',
                 !canEdit && LOGIN_MUTED_CLASS
               )}
@@ -375,6 +317,43 @@ export function HeaderToolbarMoreMenu(props: HeaderToolbarMoreMenuProps): ReactE
                   ? '완료 일정 취소선 끄기'
                   : '완료 일정 취소선 켜기'}
               </span>
+            </InteractionUI>
+            <InteractionUI
+              as="button"
+              type="button"
+              role="menuitemcheckbox"
+              className={cn(
+                'header-toolbar-more-row',
+                wrapEventTitles && 'is-danger',
+                !canEdit && LOGIN_MUTED_CLASS
+              )}
+              captureOnHover={captureOnHover}
+              data-toolbar-action={PERIOD_TOOLBAR_ACTIONS.toggleWrapEventTitles}
+              aria-checked={wrapEventTitles}
+              title={
+                !canEdit
+                  ? LOGIN_REQUIRED_TITLE
+                  : wrapEventTitles
+                    ? '일정 제목 줄바꿈을 끕니다'
+                    : '긴 일정 제목을 여러 줄로 표시합니다'
+              }
+              onClick={() => {
+                if (!requireEdit()) return
+                onToggleWrapEventTitles()
+              }}
+            >
+              <span
+                className={cn(iconBtn, wrapEventTitles && toolbarIconBtnDangerActiveClass)}
+                aria-hidden
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" focusable="false">
+                  <path
+                    fill="currentColor"
+                    d="M4 5h16v2H4V5zm0 4h16v2H4V9zm0 4h11v2H4v-2zm0 4h7v2H4v-2zm13 0v-3h2v3h2.5L18 21l-3.5-3H18z"
+                  />
+                </svg>
+              </span>
+              <span>{wrapEventTitles ? '일정 제목 줄바꿈 끄기' : '일정 제목 줄바꿈 켜기'}</span>
             </InteractionUI>
             <InteractionUI
               as="button"
@@ -607,86 +586,6 @@ export function HeaderToolbarMoreMenu(props: HeaderToolbarMoreMenuProps): ReactE
                 </InteractionUI>
               </div>
             </div>
-          </div>
-
-          <div className="header-toolbar-more-section" role="group" aria-label="창 모드">
-            {supportsDesktopEmbed ? (
-              <InteractionUI
-                as="button"
-                type="button"
-                role="menuitemradio"
-                className={cn('header-toolbar-more-row', mode === 'desktop' && 'is-active')}
-                captureOnHover={captureOnHover}
-                data-toolbar-action={CHROME_TOOLBAR_ACTIONS.enterDesktop}
-                aria-checked={mode === 'desktop'}
-                disabled={modeBusy || mode === 'desktop' || !switchReady}
-                title={
-                  mode === 'desktop'
-                    ? embedded
-                      ? '바탕화면 모드 — 아이콘 아래'
-                      : '바탕화면 모드 — 고정 대기 중'
-                    : !switchReady
-                      ? '잠시만 기다려 주세요'
-                      : '바탕화면에 고정 (아이콘 아래로 들어감)'
-                }
-                onClick={() => {
-                  if (!switchReady || modeBusy || mode === 'desktop') return
-                  closeAfter(onEnterDesktop)
-                }}
-              >
-                <span className={cn(iconBtn, mode === 'desktop' && toolbarIconBtnActiveClass)}>
-                  <DesktopModeIcon />
-                </span>
-                <span>바탕화면 모드</span>
-              </InteractionUI>
-            ) : null}
-            <InteractionUI
-              as="button"
-              type="button"
-              role="menuitemradio"
-              className={cn('header-toolbar-more-row', mode === 'window' && 'is-active')}
-              captureOnHover={captureOnHover}
-              data-toolbar-action={CHROME_TOOLBAR_ACTIONS.enterWindow}
-              aria-checked={mode === 'window'}
-              disabled={modeBusy || mode === 'window' || !switchReady}
-              title={!switchReady ? '잠시만 기다려 주세요' : '창 모드 — 이동·크기조절 가능'}
-              onClick={() => {
-                if (!switchReady || modeBusy || mode === 'window') return
-                closeAfter(onEnterWindow)
-              }}
-            >
-              <span className={cn(iconBtn, mode === 'window' && toolbarIconBtnActiveClass)}>
-                <WindowModeIcon />
-              </span>
-              <span>창 모드(창 크기 조절 가능)</span>
-            </InteractionUI>
-            {isBrowserHost || window.neoCalendar?.resetWindowSize ? (
-              <InteractionUI
-                as="button"
-                type="button"
-                role="menuitem"
-                className={cn('header-toolbar-more-row', !canResetAppearance && LOGIN_MUTED_CLASS)}
-                captureOnHover={captureOnHover}
-                data-toolbar-action={CHROME_TOOLBAR_ACTIONS.resetWindowSize}
-                disabled={modeBusy || !canResetAppearance}
-                title={
-                  isBrowserHost
-                    ? canEdit
-                      ? '일정 글자 크기·자간·장평을 기본값으로 초기화'
-                      : LOGIN_REQUIRED_TITLE
-                    : '달력 창 크기를 기본값으로 초기화'
-                }
-                onClick={() => {
-                  if (modeBusy || !canResetAppearance) return
-                  closeAfter(onResetAppearance)
-                }}
-              >
-                <span className={iconBtn}>
-                  <ResetWindowSizeIcon />
-                </span>
-                <span>{isBrowserHost ? '글자 모양 초기화' : '크기 초기화(창)'}</span>
-              </InteractionUI>
-            ) : null}
           </div>
 
           <div className="header-toolbar-more-section" role="group" aria-label="도구">

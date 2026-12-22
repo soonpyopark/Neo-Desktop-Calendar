@@ -170,8 +170,8 @@ export const PERIOD_TOOLBAR_ACTIONS = {
   dayListPreview: 'day-list-preview',
   toggleEvents: 'toggle-events',
   toggleCompleted: 'toggle-completed',
-  toggleCompletedShowCheckMark: 'toggle-completed-show-check-mark',
   toggleCompletedShowStrikethrough: 'toggle-completed-show-strikethrough',
+  toggleWrapEventTitles: 'toggle-wrap-event-titles',
   toggleDisplayOptions: 'toggle-display-options',
   /** Overflow “⋯” menu (display tweaks, hide toggles, mode, export, …). */
   moreMenu: 'more-menu',

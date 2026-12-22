@@ -200,8 +200,6 @@ export type SurfaceViewOptions = {
   skin: CalendarSkin
   eventsHidden: boolean
   completedHidden: boolean
-  /** Completed events: replace the leading mark with a check icon. */
-  completedShowCheckMark: boolean
   /** Completed events: draw a strikethrough on the title. */
   completedShowStrikethrough: boolean
 }

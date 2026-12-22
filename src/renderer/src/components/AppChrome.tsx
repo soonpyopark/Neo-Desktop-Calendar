@@ -11,7 +11,13 @@ import { InteractionUI } from './InteractionUI'
 import { APP_NAME, APP_VERSION } from '../../../shared/constants'
 import { actionBtnBase } from '../lib/headerButtonClasses'
 import type { HeaderTitleOptions } from '../../../shared/calendarTypes'
-import { CloseIcon, MinimizeIcon } from './CalendarHeaderIcons'
+import {
+  CloseIcon,
+  DesktopModeIcon,
+  MinimizeIcon,
+  ResetWindowSizeIcon,
+  WindowModeIcon
+} from './CalendarHeaderIcons'
 import { normalizeHeaderTitle } from '../../../shared/headerTitle'
 import type { AuthUser, LaunchMode } from '../../../shared/ipc'
 import { CHROME_TOOLBAR_ACTIONS } from '../../../shared/ipc'
@@ -99,6 +105,17 @@ export type AppChromeProps = {
   onHeaderTitleEdit?: () => void
   /** Logged-out click on edit-gated chrome controls. */
   onLoginRequired?: () => void
+  /** WorkerW under-icons available (hide desktop-mode control when false). */
+  supportsDesktopEmbed?: boolean
+  modeBusy?: boolean
+  switchReady?: boolean
+  onEnterDesktop?: () => void
+  onEnterWindow?: () => void
+  /** Show size / letter-metrics reset between minimize and close. */
+  canResetAppearance?: boolean
+  onResetAppearance?: () => void
+  /** Browser host: reset label talks about letter metrics, not window size. */
+  isBrowserHost?: boolean
 }
 
 export function AppChrome({
@@ -112,7 +129,15 @@ export function AppChrome({
   chromeRef,
   onAuthToggle,
   onHeaderTitleEdit,
-  onLoginRequired
+  onLoginRequired,
+  supportsDesktopEmbed = false,
+  modeBusy = false,
+  switchReady = true,
+  onEnterDesktop,
+  onEnterWindow,
+  canResetAppearance = false,
+  onResetAppearance,
+  isBrowserHost = false
 }: AppChromeProps): ReactElement {
   const isWindow = mode === 'window'
   const loggedIn = loggedInProp ?? Boolean(user)
@@ -123,17 +148,48 @@ export function AppChrome({
   // Electron only (browser tab has no tray / host window to hide).
   const canHideToTray = typeof window !== 'undefined' && Boolean(window.neoCalendar?.hideToTray)
   const minimizeButtonRef = useRef<HTMLElement>(null)
+  const desktopButtonRef = useRef<HTMLElement>(null)
+  const windowButtonRef = useRef<HTMLElement>(null)
+  const resetButtonRef = useRef<HTMLElement>(null)
   const [logoutPending, setLogoutPending] = useState(false)
   const resetKey = `${loggedIn}|${user?.loginId ?? ''}|${collapsed}|${mode}|${embedded}`
   const logoutConfirm = useConfirmCountdown(authButtonRef, resetKey)
   const minimizeConfirm = useConfirmCountdown(minimizeButtonRef, resetKey)
+  const desktopConfirm = useConfirmCountdown(desktopButtonRef, resetKey)
+  const windowConfirm = useConfirmCountdown(windowButtonRef, resetKey)
+  const resetConfirm = useConfirmCountdown(resetButtonRef, resetKey)
   const logoutArmed = loggedIn && logoutConfirm.armed
   // Logged in: modal-style X button; armed = countdown digits only (5…1).
   const authLabel = !loggedIn ? '로그인' : logoutPending ? '…' : logoutArmed ? String(logoutConfirm.seconds) : '로그아웃'
+  const showModeChrome = loggedIn
+  const showDesktopBtn = showModeChrome && supportsDesktopEmbed && Boolean(onEnterDesktop)
+  const showWindowBtn = showModeChrome && Boolean(onEnterWindow)
+  const showResetBtn =
+    showModeChrome && canResetAppearance && Boolean(onResetAppearance)
+    && (isBrowserHost || Boolean(window.neoCalendar?.resetWindowSize))
+  const chromeBusy = logoutPending || modeBusy
 
   const handleMinimizePress = (): void => {
     if (!minimizeConfirm.press()) return
     void window.neoCalendar?.hideToTray?.()
+  }
+
+  const handleDesktopPress = (): void => {
+    if (mode === 'desktop' || !switchReady || modeBusy) return
+    if (!desktopConfirm.press()) return
+    onEnterDesktop?.()
+  }
+
+  const handleWindowPress = (): void => {
+    if (mode === 'window' || !switchReady || modeBusy) return
+    if (!windowConfirm.press()) return
+    onEnterWindow?.()
+  }
+
+  const handleResetPress = (): void => {
+    if (!canResetAppearance || modeBusy) return
+    if (!resetConfirm.press()) return
+    onResetAppearance?.()
   }
 
   const handleAuthPress = async (): Promise<void> => {
@@ -226,7 +282,7 @@ export function AppChrome({
                 ? `${CONFIRM_SECONDS}초 안에 한 번 더 누르면 트레이로 최소화합니다`
                 : '트레이로 최소화 — 두 번 눌러 확인 (트레이 아이콘으로 다시 열기)'
             }
-            disabled={logoutPending}
+            disabled={chromeBusy}
             onBlur={minimizeConfirm.cancel}
             onKeyDown={(event) => {
               if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
@@ -237,6 +293,126 @@ export function AppChrome({
               <span aria-live="polite">{minimizeConfirm.seconds}</span>
             ) : (
               <MinimizeIcon size={18} />
+            )}
+          </InteractionUI>
+        ) : null}
+        {showDesktopBtn ? (
+          <InteractionUI
+            ref={desktopButtonRef}
+            as="button"
+            type="button"
+            className={cn(
+              'app-chrome-minimize app-chrome-mode',
+              desktopConfirm.armed && 'is-armed',
+              mode === 'desktop' && 'is-active'
+            )}
+            captureOnHover={captureOnHover}
+            data-toolbar-action={CHROME_TOOLBAR_ACTIONS.enterDesktop}
+            aria-label={
+              desktopConfirm.armed
+                ? `${desktopConfirm.seconds}초 — 한 번 더 누르면 바탕화면 모드`
+                : '바탕화면 모드'
+            }
+            aria-pressed={mode === 'desktop'}
+            title={
+              desktopConfirm.armed
+                ? `${CONFIRM_SECONDS}초 안에 한 번 더 누르면 바탕화면 모드로 전환합니다`
+                : mode === 'desktop'
+                  ? embedded
+                    ? '바탕화면 모드 — 아이콘 아래'
+                    : '바탕화면 모드 — 고정 대기 중'
+                  : !switchReady
+                    ? '잠시만 기다려 주세요'
+                    : '바탕화면 모드 — 두 번 눌러 확인'
+            }
+            disabled={chromeBusy || mode === 'desktop' || !switchReady}
+            onBlur={desktopConfirm.cancel}
+            onKeyDown={(event) => {
+              if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+            }}
+            onClick={handleDesktopPress}
+          >
+            {desktopConfirm.armed ? (
+              <span aria-live="polite">{desktopConfirm.seconds}</span>
+            ) : (
+              <DesktopModeIcon size={18} />
+            )}
+          </InteractionUI>
+        ) : null}
+        {showWindowBtn ? (
+          <InteractionUI
+            ref={windowButtonRef}
+            as="button"
+            type="button"
+            className={cn(
+              'app-chrome-minimize app-chrome-mode',
+              windowConfirm.armed && 'is-armed',
+              mode === 'window' && 'is-active'
+            )}
+            captureOnHover={captureOnHover}
+            data-toolbar-action={CHROME_TOOLBAR_ACTIONS.enterWindow}
+            aria-label={
+              windowConfirm.armed
+                ? `${windowConfirm.seconds}초 — 한 번 더 누르면 창 모드`
+                : '창 모드'
+            }
+            aria-pressed={mode === 'window'}
+            title={
+              windowConfirm.armed
+                ? `${CONFIRM_SECONDS}초 안에 한 번 더 누르면 창 모드로 전환합니다`
+                : mode === 'window'
+                  ? '창 모드 — 이동·크기조절 가능'
+                  : !switchReady
+                    ? '잠시만 기다려 주세요'
+                    : '창 모드 — 두 번 눌러 확인'
+            }
+            disabled={chromeBusy || mode === 'window' || !switchReady}
+            onBlur={windowConfirm.cancel}
+            onKeyDown={(event) => {
+              if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+            }}
+            onClick={handleWindowPress}
+          >
+            {windowConfirm.armed ? (
+              <span aria-live="polite">{windowConfirm.seconds}</span>
+            ) : (
+              <WindowModeIcon size={18} />
+            )}
+          </InteractionUI>
+        ) : null}
+        {showResetBtn ? (
+          <InteractionUI
+            ref={resetButtonRef}
+            as="button"
+            type="button"
+            className={cn('app-chrome-minimize app-chrome-mode', resetConfirm.armed && 'is-armed')}
+            captureOnHover={captureOnHover}
+            data-toolbar-action={CHROME_TOOLBAR_ACTIONS.resetWindowSize}
+            aria-label={
+              resetConfirm.armed
+                ? `${resetConfirm.seconds}초 — 한 번 더 누르면 ${isBrowserHost ? '글자 모양 초기화' : '크기 초기화'}`
+                : isBrowserHost
+                  ? '글자 모양 초기화'
+                  : '크기 초기화'
+            }
+            title={
+              resetConfirm.armed
+                ? `${CONFIRM_SECONDS}초 안에 한 번 더 누르면 ${isBrowserHost ? '글자 모양을' : '창 크기를'} 초기화합니다`
+                : isBrowserHost
+                  ? '글자 모양 초기화 — 두 번 눌러 확인'
+                  : '크기 초기화 — 두 번 눌러 확인'
+            }
+            disabled={chromeBusy || !canResetAppearance}
+            onBlur={resetConfirm.cancel}
+            onKeyDown={(event) => {
+              if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+            }}
+            onClick={handleResetPress}
+          >
+            {resetConfirm.armed ? (
+              <span aria-live="polite">{resetConfirm.seconds}</span>
+            ) : (
+              <ResetWindowSizeIcon size={18} />
             )}
           </InteractionUI>
         ) : null}

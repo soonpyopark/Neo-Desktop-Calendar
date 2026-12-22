@@ -442,7 +442,6 @@ export function QuickEditWindowApp(): ReactElement | null {
           store.settings.viewOptions.eventLetterSpacing
         )}
         eventLetterWidth={normalizeEventLetterWidth(store.settings.viewOptions.eventLetterWidth)}
-        completedShowCheckMark={store.settings.viewOptions.completedShowCheckMark !== false}
         completedShowStrikethrough={
           store.settings.viewOptions.completedShowStrikethrough !== false
         }

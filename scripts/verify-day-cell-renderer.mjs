@@ -876,10 +876,18 @@ async function exerciseLogoutConfirmation() {
     assert(initialWidth <= 40, `${mode} close button still takes up too much space`)
     assert(button().classList.contains('app-chrome-close') && button().textContent === '',
       `${mode} logout button should be an icon-only X`)
-    // Minimize-to-tray sits to the left of the X and works in window + desktop modes.
+    // Minimize-to-tray sits left of mode/reset chrome and the X (window + desktop).
     const minimize = () => document.querySelector('[data-toolbar-action="minimize-to-tray"]')
     assert(minimize() && minimize().getBoundingClientRect().right <= button().getBoundingClientRect().left,
-      `${mode} minimize button is not directly left of the close button`)
+      `${mode} minimize button is not left of the close button`)
+    const windowModeBtn = document.querySelector('[data-toolbar-action="enter-window"]')
+    if (windowModeBtn) {
+      assert(
+        minimize().getBoundingClientRect().right <= windowModeBtn.getBoundingClientRect().left
+          && windowModeBtn.getBoundingClientRect().right <= button().getBoundingClientRect().left,
+        `${mode} window-mode button is not between minimize and close`
+      )
+    }
     const hides = f.trayHides ?? 0
     const pressMinimize = async () => {
       if (embedded) {
