@@ -22,21 +22,22 @@ export function SearchPanelHost({ init }: { init: Init }): ReactElement | null {
         calendars={store.calendars}
         tags={store.tags}
         onClose={closePanel}
-        onSelectResult={({ event, dayKey, screenX, screenY }) => {
+        onSelectResult={({ event, dayKey }) => {
           void ensureEvent(event.id)
-          // Keep search open; open detail at the click pointer (screen DIP).
+          void window.neoCalendar.revealCalendarDate?.(dayKey)
+          // Open that day's list with the found event selected.
           routePanel({
-            kind: 'eventDetail',
-            eventId: event.id,
-            dayKey,
-            fromSearch: true,
-            anchor: null,
-            pointerScreen: { x: screenX, y: screenY }
+            kind: 'quickEdit',
+            dateKey: dayKey,
+            viewMode: 'month',
+            eventsHidden: init.eventsHidden,
+            focusEventId: event.id,
+            anchor: null
           })
         }}
         onEditResult={({ event, dayKey }) => {
           void ensureEvent(event.id)
-          // Keep search open; open the full detail editor for this occurrence.
+          void window.neoCalendar.revealCalendarDate?.(dayKey)
           routePanel({
             kind: 'eventEditor',
             eventId: event.id,

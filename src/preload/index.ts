@@ -206,6 +206,22 @@ const api: NeoCalendarApi = {
       ipcRenderer.removeListener('quick-edit-deferred', handler)
     }
   },
+  revealCalendarDate: (dateKey: string) =>
+    ipcRenderer.invoke('calendar-reveal-date', dateKey) as Promise<boolean>,
+  onSearchResultReveal: (listener: (payload: { dateKey: string }) => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { dateKey?: string }
+    ): void => {
+      if (typeof payload?.dateKey === 'string' && payload.dateKey) {
+        listener({ dateKey: payload.dateKey })
+      }
+    }
+    ipcRenderer.on('search-result-reveal', handler)
+    return () => {
+      ipcRenderer.removeListener('search-result-reveal', handler)
+    }
+  },
   onToolbarClick: (listener: (payload: ToolbarClickPayload) => void) => {
     const handler = (
       _event: Electron.IpcRendererEvent,

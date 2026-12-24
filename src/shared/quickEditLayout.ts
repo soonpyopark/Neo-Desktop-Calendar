@@ -30,6 +30,8 @@ export type QuickEditWindowInit = {
   eventsHidden: boolean
   /** Day-cell footprint used for the same panel sizing as inline quick edit. */
   anchor?: QuickEditAnchorRect | null
+  /** Pre-select this occurrence in the day list (search result click). */
+  focusEventId?: string | null
 }
 
 export type DesktopQuickEditContext = {

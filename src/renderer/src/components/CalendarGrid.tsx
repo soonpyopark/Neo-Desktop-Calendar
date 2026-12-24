@@ -549,6 +549,7 @@ export function CalendarGrid({
     dateKey: string
     date: Date
     anchorRect: AnchorRect | null
+    focusEvent?: CalendarEvent | null
   } | null>(null)
   const [eventPopover, setEventPopover] = useState<{
     event: CalendarEvent
@@ -1892,7 +1893,9 @@ export function CalendarGrid({
 
   const openQuickEdit = (
     cell: DayCell,
-    eventOrRect?: MouseEvent | DOMRect | null
+    eventOrRect?: MouseEvent | DOMRect | null,
+    focusEvent?: CalendarEvent | null,
+    viewModeOverride?: typeof viewMode
   ): void => {
     if (!requireEdit()) return
     setEventPopover(null)
@@ -1914,9 +1917,10 @@ export function CalendarGrid({
         {
           kind: 'quickEdit',
           dateKey: cell.dateKey,
-          viewMode,
+          viewMode: viewModeOverride ?? viewMode,
           eventsHidden,
-          anchor: anchorRect
+          anchor: anchorRect,
+          focusEventId: focusEvent?.id ?? null
         },
         anchorRect
       )
@@ -1928,7 +1932,8 @@ export function CalendarGrid({
     setQuickEdit({
       dateKey: cell.dateKey,
       date: cell.date,
-      anchorRect
+      anchorRect,
+      focusEvent: focusEvent ?? null
     })
   }
 
@@ -2483,9 +2488,7 @@ export function CalendarGrid({
     date,
     dayKey,
     clientX,
-    clientY,
-    screenX,
-    screenY
+    clientY
   }: {
     event: CalendarEvent
     date: Date
@@ -2497,14 +2500,29 @@ export function CalendarGrid({
   }): void => {
     if (!requireEdit()) return
     void ensureEvent(event.id)
-    // Keep search open; detail opens at the click pointer.
     revealMonthDate(date)
     setSelectedKey(dayKey)
     setViewMode('month')
-    openEventDetail(event, { x: clientX, y: clientY }, {
-      dayKey,
-      fromSearch: true,
-      pointerScreen: { x: screenX, y: screenY }
+    // Wait for the month grid to paint so the day-list can anchor to that cell.
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        const el = document.querySelector<HTMLElement>(
+          `.neo-cal-shell .day-cell[data-date-key="${dayKey}"], .neo-cal-shell .year-day[data-date-key="${dayKey}"]`
+        )
+        openQuickEdit(
+          {
+            day: date.getDate(),
+            dateKey: dayKey,
+            inMonth: true,
+            isToday: false,
+            weekday: date.getDay(),
+            date
+          },
+          el?.getBoundingClientRect() ?? new DOMRect(clientX, clientY, 48, 48),
+          event,
+          'month'
+        )
+      })
     })
   }
 
@@ -2660,6 +2678,18 @@ export function CalendarGrid({
           openEventDetailRef.current(occurrence, null, { dayKey: payload.dateKey })
         }
       }
+    })
+  }, [revealMonthDate])
+
+  useEffect(() => {
+    const api = window.neoCalendar
+    if (!api?.onSearchResultReveal) return
+    return api.onSearchResultReveal(({ dateKey }) => {
+      const date = parseDateKeyLocal(dateKey) ?? parseDateKey(dateKey)
+      if (!date) return
+      revealMonthDate(date)
+      setSelectedKey(dateKey)
+      setViewMode('month')
     })
   }, [revealMonthDate])
 
@@ -3729,6 +3759,7 @@ export function CalendarGrid({
           calendars={store.calendars}
           tags={store.tags}
           anchorRect={quickEdit.anchorRect}
+          focusEvent={quickEdit.focusEvent ?? null}
           canEdit={canEdit}
           expandBody={viewMode === 'month'}
           minBodyHeight={viewMode === 'year' ? QUICK_EDIT_YEAR_MIN_BODY : undefined}

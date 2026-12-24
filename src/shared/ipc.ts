@@ -437,6 +437,10 @@ export type NeoCalendarApi = {
   ) => () => void
   /** Main → renderer: open editor/detail after floating quick edit defers. */
   onQuickEditDeferred: (listener: (payload: QuickEditDeferToMainPayload) => void) => () => void
+  /** Search panel → main: jump the calendar to this date. */
+  revealCalendarDate?: (dateKey: string) => Promise<boolean>
+  /** Main → renderer: jump the calendar to a search-result date. */
+  onSearchResultReveal?: (listener: (payload: { dateKey: string }) => void) => () => void
   /** Main → renderer: run period toolbar action after embedded click unlock. */
   onToolbarClick: (listener: (payload: ToolbarClickPayload) => void) => () => void
   /** Dev: main-process day-dblclick logs mirrored into renderer DevTools. */

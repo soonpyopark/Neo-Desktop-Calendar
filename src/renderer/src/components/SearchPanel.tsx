@@ -51,7 +51,7 @@ export type SearchPanelProps = {
   calendars: CalendarRecord[]
   tags?: TagRecord[]
   onClose: () => void
-  /** Single click — open detail / jump to the day. */
+  /** Single click — open that day's list and highlight the found event. */
   onSelectResult: (payload: SearchSelectPayload) => void
   /** Double click — open the full detail editor. */
   onEditResult?: (payload: SearchSelectPayload) => void
@@ -706,8 +706,8 @@ export function SearchPanel({
                           )}
                           title={
                             onEditResult
-                              ? '클릭: 상세 보기 · 더블클릭: 상세 편집'
-                              : '클릭: 상세 보기'
+                              ? '클릭: 해당 날짜 목록 · 더블클릭: 상세 편집'
+                              : '클릭: 해당 날짜 목록'
                           }
                           onClick={(e) => {
                             const payload = {

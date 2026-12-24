@@ -133,6 +133,17 @@ export function QuickEditWindowApp(): ReactElement | null {
     return parseDateKeyLocal(init.dateKey) ?? parseDateKey(init.dateKey)
   }, [init?.dateKey])
 
+  const focusEvent = useMemo(() => {
+    const id = init?.focusEventId?.trim()
+    if (!id) return null
+    const seriesId = id.split('::')[0] || id
+    return (
+      visibleEvents.find((item) => item.id === id) ??
+      visibleEvents.find((item) => item.id === seriesId || getSeriesId(item) === seriesId) ??
+      null
+    )
+  }, [init?.focusEventId, visibleEvents])
+
   useEffect(() => {
     if (!init?.dateKey) return
     setEventRange(init.dateKey, init.dateKey)
@@ -434,6 +445,7 @@ export function QuickEditWindowApp(): ReactElement | null {
         calendars={store.calendars}
         tags={store.tags}
         anchorRect={anchorRect}
+        focusEvent={focusEvent}
         canEdit={canEdit}
         expandBody={viewMode === 'month'}
         minBodyHeight={viewMode === 'year' ? QUICK_EDIT_YEAR_MIN_BODY : undefined}

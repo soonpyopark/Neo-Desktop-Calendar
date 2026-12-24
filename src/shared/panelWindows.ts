@@ -41,6 +41,8 @@ export type PanelWindowInit =
       viewMode: QuickEditViewMode
       eventsHidden: boolean
       anchor?: PanelAnchorRect | null
+      /** Pre-select this occurrence in the day list (search result click). */
+      focusEventId?: string | null
     }
   | {
       kind: 'eventEditor'

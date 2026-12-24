@@ -424,6 +424,8 @@ export function installBrowserNeoCalendar(): void {
     onDayListPreviewOpenChanged: () => () => undefined,
     onChromePanelOpenChanged: () => () => undefined,
     onQuickEditDeferred: () => () => undefined,
+    revealCalendarDate: async () => false,
+    onSearchResultReveal: () => () => undefined,
     onDayDblClickLog: () => () => undefined,
     // Browser already refreshes via WebSocket → neo-store-changed.
     onStoreChanged: () => () => undefined,

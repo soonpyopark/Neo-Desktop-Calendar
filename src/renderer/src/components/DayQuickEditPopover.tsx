@@ -577,6 +577,15 @@ export function DayQuickEditPopover({
   }, [resolvedDayKey, focusEvent])
 
   useEffect(() => {
+    if (!selectedEvent) return
+    const seriesId = getSeriesId(selectedEvent) || selectedEvent.id
+    const row = panelRef.current?.querySelector<HTMLElement>(
+      `.day-quick-edit-row[data-series-id="${CSS.escape(seriesId)}"]`
+    )
+    row?.scrollIntoView({ block: 'nearest' })
+  }, [selectedEvent, resolvedDayKey])
+
+  useEffect(() => {
     if (!orderOverride) return
     const movable = storeDayEvents.filter((event) => event.calendarId !== HOLIDAYS_KR_CALENDAR_ID)
     const current = movable.map((event) => getSeriesId(event) || event.id)
@@ -1053,6 +1062,7 @@ export function DayQuickEditPopover({
                         } as CSSProperties
                       }
                       role="option"
+                      data-series-id={seriesId}
                       aria-selected={isSelected}
                       tabIndex={0}
                       title={item.title}

@@ -828,6 +828,15 @@ function registerIpc(): void {
       })
     }
   }
+  nativeIpcMain.handle('calendar-reveal-date', (event, dateKey: unknown) => {
+    if (!panelWindowManager?.isPanelWebContents(event.sender.id)) return false
+    const key = typeof dateKey === 'string' ? dateKey.trim() : ''
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return false
+    const win = mainWindow
+    if (!win || win.isDestroyed()) return false
+    win.webContents.send('search-result-reveal', { dateKey: key })
+    return true
+  })
   nativeIpcMain.handle('agent:status', () => agent.status)
   nativeIpcMain.handle('agent:test', (_event, input: string) => agent.test(String(input ?? '')))
   nativeIpcMain.handle('agent:import-ca', async () => {

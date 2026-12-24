@@ -192,7 +192,8 @@ export class PanelWindowManager {
         dateKey: init.dateKey,
         viewMode: init.viewMode,
         eventsHidden: init.eventsHidden,
-        anchor: init.anchor ?? null
+        anchor: init.anchor ?? null,
+        focusEventId: init.focusEventId ?? null
       }
     })
 
