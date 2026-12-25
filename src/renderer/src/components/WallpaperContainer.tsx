@@ -29,6 +29,12 @@ export function WallpaperContainer({
     }
 
     const syncMouseCapture = (clientX: number, clientY: number): void => {
+      // Open modal must keep capture — WorkerW ignores hover-wake without allowWhileEmbedded,
+      // and a normal setIgnoreMouse(false) would immediately restore click-through.
+      if (document.querySelector('.app-dialog-root')) {
+        setIgnoreMouseEvents(false, { allowWhileEmbedded: true })
+        return
+      }
       const el = document.elementFromPoint(clientX, clientY)
       const overInteractive = Boolean(
         el?.closest('.interaction-ui') && !el?.closest('[data-toolbar-action]')
@@ -41,6 +47,7 @@ export function WallpaperContainer({
     }
 
     const onWindowMouseLeave = (): void => {
+      if (document.querySelector('.app-dialog-root')) return
       setIgnoreMouseEvents(true, { forwardToOverlay: true })
     }
 
@@ -59,7 +66,7 @@ export function WallpaperContainer({
         clickThrough ? ' is-desktop-embedded' : ' is-window-mode'
       }`}
       onMouseLeave={() => {
-        if (clickThrough) {
+        if (clickThrough && !document.querySelector('.app-dialog-root')) {
           setIgnoreMouseEvents(true, { forwardToOverlay: true })
         }
       }}

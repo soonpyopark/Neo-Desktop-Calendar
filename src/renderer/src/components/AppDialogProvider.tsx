@@ -98,8 +98,10 @@ function AppDialogModal({
   // the main window until the user dismisses it (update check, confirms, …).
   useEffect(() => {
     if (!dialog) return undefined
+    window.neoCalendar?.setAppDialogOpen?.(true)
     setIgnoreMouseEvents(false, { allowWhileEmbedded: true })
     return () => {
+      window.neoCalendar?.setAppDialogOpen?.(false)
       setIgnoreMouseEvents(true, { forwardToOverlay: true })
     }
   }, [dialog])

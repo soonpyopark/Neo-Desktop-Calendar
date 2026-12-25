@@ -371,6 +371,8 @@ export type NeoCalendarApi = {
   clearAgentTrustedCa?: () => Promise<AgentTrustedCaInfo>
   onAgentStatusChanged?: (listener: (status: AgentStatus) => void) => () => void
   setIgnoreMouse: (ignore: boolean, options?: SetIgnoreMouseOptions) => void
+  /** WorkerW: keep the main window capturing mouse while an in-app dialog is open. */
+  setAppDialogOpen?: (open: boolean) => void
   /**
    * True when WorkerW desktop-under-icons is available (Windows only).
    * macOS builds keep a normal app window — hide desktop-mode chrome when false.

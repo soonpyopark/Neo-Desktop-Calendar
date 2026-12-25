@@ -253,6 +253,8 @@ let desktopQuickEditContext: DesktopQuickEditContext = {
 }
 let panelWindowManager: PanelWindowManager | null = null
 let blockingPanelsOpen = false
+/** Main-window AppDialog is open — WorkerW must capture clicks for 확인/취소. */
+let appDialogOpen = false
 let desktopShellWatch: ReturnType<typeof setInterval> | null = null
 /** Period toolbar footprints for WorkerW embedded click → action (stay embedded). */
 let clickForwardHitZones: ClickForwardClientZone[] = []
@@ -405,6 +407,7 @@ function isForeignClickAtPoint(pt: { x: number; y: number }): boolean {
 
 function shouldProcessEmbeddedClickAtPoint(pt: { x: number; y: number }): boolean {
   if (isNativeDialogOpen()) return false
+  if (appDialogOpen) return false
   if (getWorkerEmbedIssue(mainWindow)) return false
   if (panelWindowManager?.isPointInsideAnyPanel(pt)) return false
   if (!shouldProcessEmbeddedGlobalClick(mainWindow, pt)) return false
@@ -425,7 +428,7 @@ function restoreMainWindowMouseAfterPanels(): void {
     return
   }
   if (desktopMode.isWorkerEmbedded()) {
-    win.setIgnoreMouseEvents(true)
+    win.setIgnoreMouseEvents(appDialogOpen ? false : true)
     return
   }
   win.setIgnoreMouseEvents(true, { forward: true })
@@ -911,7 +914,7 @@ function registerIpc(): void {
       if (!mainWindow) return
       // Mode-switch swallow: do not let renderer clear ignore-mouse early.
       if (desktopMode.isInputLocked()) {
-        mainWindow.setIgnoreMouseEvents(true)
+        mainWindow.setIgnoreMouseEvents(appDialogOpen ? false : true)
         return
       }
       // Window mode + unlocked desktop: always capture.
@@ -925,7 +928,7 @@ function registerIpc(): void {
       // WorkerW-embedded: full click-through, unless an in-shell surface
       // needs clicks without undocking.
       if (desktopMode.isWorkerEmbedded()) {
-        if (options?.allowWhileEmbedded && !ignore) {
+        if (appDialogOpen || (options?.allowWhileEmbedded && !ignore)) {
           mainWindow.setIgnoreMouseEvents(false)
           return
         }
@@ -945,6 +948,16 @@ function registerIpc(): void {
   ipcMain.on('set-window-mode-hit-zone', () => undefined)
   ipcMain.on('set-header-hit-zone', () => undefined)
   ipcMain.on('set-wake-hit-zones', () => undefined)
+  ipcMain.on('set-app-dialog-open', (event, open: boolean) => {
+    if (event.sender !== mainWindow?.webContents) return
+    appDialogOpen = Boolean(open)
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    if (appDialogOpen && desktopMode.isWorkerEmbedded()) {
+      mainWindow.setIgnoreMouseEvents(false)
+      return
+    }
+    if (!appDialogOpen) restoreMainWindowMouseAfterPanels()
+  })
   ipcMain.on('set-click-forward-hit-zones', (event, zones: ClickForwardHitZone[]) => {
     if (event.sender !== mainWindow?.webContents) return
     clickForwardHitZones = sanitizeClickForwardHitZones(zones)

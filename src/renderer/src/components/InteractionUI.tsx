@@ -81,7 +81,11 @@ function bindInteractionHandlers<T extends HTMLElement>(
     onMouseLeave: captureOnHover
       ? (event: ReactMouseEvent<T>) => {
           event.stopPropagation()
-          if (!isPortalFlyoutTarget(event.relatedTarget)) {
+          if (
+            !isPortalFlyoutTarget(event.relatedTarget) &&
+            !(event.relatedTarget instanceof Element && event.relatedTarget.closest('.app-dialog-root')) &&
+            !document.querySelector('.app-dialog-root')
+          ) {
             setIgnoreMouseEvents(true, { forwardToOverlay: true })
           }
           onMouseLeave?.(event)
