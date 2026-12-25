@@ -10,6 +10,7 @@ import {
   type ReactNode
 } from 'react'
 import { cn } from '../lib/cn'
+import { setIgnoreMouseEvents } from '../lib/mouseBridge'
 import { InteractionUI } from './InteractionUI'
 
 type DialogVariant = 'default' | 'danger'
@@ -92,6 +93,16 @@ function AppDialogModal({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [dialog, onClose])
+
+  // WorkerW-embedded: hover never wakes click-through, so the modal must capture
+  // the main window until the user dismisses it (update check, confirms, …).
+  useEffect(() => {
+    if (!dialog) return undefined
+    setIgnoreMouseEvents(false, { allowWhileEmbedded: true })
+    return () => {
+      setIgnoreMouseEvents(true, { forwardToOverlay: true })
+    }
+  }, [dialog])
 
   if (!dialog) return null
 
