@@ -165,6 +165,9 @@ export class PeriodToolbarClickBridge {
     }
     if (hits.length === 0) return null
 
+    // Prefer the smallest overlapping zone so a button wins over its header/footer wrapper.
+    hits.sort((a, b) => a.width * a.height - b.width * b.height)
+
     // Overlapping chrome: prefer dbl-click actions when pairing / on WM_LBUTTONDBLCLK;
     // on plain left prefer single-click actions so normal toolbar buttons still win.
     const preferred =

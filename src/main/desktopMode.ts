@@ -33,6 +33,8 @@ type DesktopModeOptions = {
   onModeChanged?: (status: ModeStatus) => void
   canAutoRetry?: () => boolean
   recreateRecoveryWindow?: () => void
+  /** WorkerW modal / login wall is open — do not restore click-through. */
+  keepMouseCapture?: () => boolean
 }
 
 /**
@@ -84,6 +86,7 @@ export class DesktopModeController {
   private readonly onModeChanged?: (status: ModeStatus) => void
   private readonly canAutoRetry?: () => boolean
   private readonly recreateRecoveryWindow?: () => void
+  private readonly keepMouseCapture?: () => boolean
 
   constructor(options: DesktopModeOptions) {
     this.getWindow = options.getWindow
@@ -91,13 +94,18 @@ export class DesktopModeController {
     this.onModeChanged = options.onModeChanged
     this.canAutoRetry = options.canAutoRetry
     this.recreateRecoveryWindow = options.recreateRecoveryWindow
+    this.keepMouseCapture = options.keepMouseCapture
+  }
+
+  private applyEmbeddedClickThrough(win: BrowserWindow): void {
+    win.setIgnoreMouseEvents(!this.keepMouseCapture?.())
   }
 
   lockInput(ms: number): void {
     this.inputLockedUntil = Math.max(this.inputLockedUntil, Date.now() + ms)
     const win = this.getWindow()
     if (win && !win.isDestroyed()) {
-      win.setIgnoreMouseEvents(true)
+      this.applyEmbeddedClickThrough(win)
     }
     if (this.inputUnlockTimer) clearTimeout(this.inputUnlockTimer)
     this.inputUnlockTimer = setTimeout(() => {
@@ -120,7 +128,7 @@ export class DesktopModeController {
     } else if (this.interactionSuspended) {
       current.setIgnoreMouseEvents(false)
     } else {
-      current.setIgnoreMouseEvents(true)
+      this.applyEmbeddedClickThrough(current)
     }
   }
 
@@ -394,7 +402,7 @@ export class DesktopModeController {
       win.setMinimizable(false)
       win.setMaximizable(false)
       win.setHasShadow(false)
-      win.setIgnoreMouseEvents(true)
+      this.applyEmbeddedClickThrough(win)
       win.showInactive()
       this.settleDesktopVisuals(win)
       this.blurRendererChrome()

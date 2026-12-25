@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { cn } from '../lib/cn'
 import { blockPanelOutsideClose } from '../lib/recurrenceComplete'
+import { setIgnoreMouseEvents } from '../lib/mouseBridge'
 import { InteractionUI } from './InteractionUI'
 
 export type RecurrenceScope = 'single' | 'following' | 'all'
@@ -117,6 +118,16 @@ export function RecurrenceScopeDialog({
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [open, onClose])
 
+  useEffect(() => {
+    if (!open || surface !== 'overlay') return undefined
+    window.neoCalendar?.setAppDialogOpen?.(true)
+    setIgnoreMouseEvents(false, { allowWhileEmbedded: true })
+    return () => {
+      window.neoCalendar?.setAppDialogOpen?.(false)
+      setIgnoreMouseEvents(true, { forwardToOverlay: true })
+    }
+  }, [open, surface])
+
   if (!open) return null
 
   const dismiss = (): void => {
@@ -231,6 +242,7 @@ export function RecurrenceScopeDialog({
   return (
     <div
       className="interaction-ui fixed inset-0 z-[90] flex items-center justify-center bg-transparent p-4"
+      data-embedded-capture=""
       onClick={dismiss}
       role="presentation"
     >

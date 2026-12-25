@@ -156,6 +156,9 @@ export type ClickForwardHitZone = ClientHitRect & {
   action: string
 }
 
+/** WorkerW: click landed on interactive UI that has no dedicated toolbar action id. */
+export const EMBEDDED_INTERACTIVE_ACTION = 'embedded-interactive'
+
 /** Stable ids for header `[data-toolbar-action]` buttons (WorkerW embedded click). */
 export const PERIOD_TOOLBAR_ACTIONS = {
   viewYear: 'view-year',
@@ -307,6 +310,8 @@ export const EMBEDDED_FOOTER_LINK_ACTIONS = new Set<string>(Object.values(FOOTER
 
 export type ToolbarClickPayload = {
   action: string
+  clientX?: number
+  clientY?: number
 }
 
 export type DayCellHitZone = ClientHitRect & {

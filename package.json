@@ -22,6 +22,7 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "seed:holidays": "node scripts/build-holiday-seed.mjs",
     "verify:export": "node scripts/verify-export.mjs",
+    "verify:embedded-clicks": "node scripts/verify-embedded-clicks.mjs",
     "sync-version": "node scripts/sync-version.mjs",
     "update:all": "node scripts/update-all.mjs",
     "build:update_all": "node scripts/update-all.mjs --release",

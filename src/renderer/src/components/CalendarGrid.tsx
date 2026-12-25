@@ -52,20 +52,18 @@ import {
 import {
   CHROME_TOOLBAR_ACTIONS,
   CHROME_TOGGLE_ACTION_TO_SLOT,
-  EMBEDDED_AUTH_CHROME_ACTIONS,
-  EMBEDDED_EXPORT_CHROME_ACTIONS,
-  EMBEDDED_FLOATING_CHROME_ACTIONS,
-  EMBEDDED_FOOTER_HINT_ACTIONS,
-  EMBEDDED_FOOTER_LINK_ACTIONS,
-  EMBEDDED_HEADER_CHROME_ACTIONS,
-  EMBEDDED_MORE_MENU_CHROME_ACTIONS,
-  EMBEDDED_MODE_CHROME_ACTIONS,
+  EMBEDDED_INTERACTIVE_ACTION,
   FOOTER_HINT_ACTIONS,
   PERIOD_TOOLBAR_ACTIONS,
-  YEAR_MONTH_OPEN_ACTIONS,
   parseYearMonthOpenAction,
   yearMonthOpenAction
 } from '../../../shared/ipc'
+import {
+  clickEmbeddedInteractiveAt,
+  collectEmbeddedCaptureExcludeRects,
+  collectEmbeddedInteractiveZones,
+  isEmbeddedClickCaptureActive
+} from '../lib/embeddedHitZones'
 import {
   type OpenPanelWindowRequest,
   type PanelAnchorRect,
@@ -178,11 +176,6 @@ const LOGIN_MUTED_CLASS = 'cursor-not-allowed opacity-40'
 
 const WEEKDAYS_KO = ['일', '월', '화', '수', '목', '금', '토'] as const
 const COMPACT_MONTH_WEEKS = 4
-const PERIOD_TOOLBAR_ACTION_ID_SET = new Set<string>([
-  ...Object.values(PERIOD_TOOLBAR_ACTIONS),
-  ...YEAR_MONTH_OPEN_ACTIONS
-])
-
 function toPanelAnchor(anchor: EventPopoverAnchor): PanelAnchorRect | null {
   if (!anchor) return null
   if ('left' in anchor && 'top' in anchor && 'width' in anchor && 'height' in anchor) {
@@ -1017,119 +1010,10 @@ export function CalendarGrid({
         return
       }
 
-      const periodRoot = periodHeaderRef.current
-      const toolbarZones = periodRoot
-        ? Array.from(periodRoot.querySelectorAll<HTMLElement>('[data-toolbar-action]')).flatMap(
-            (el) => {
-              if (el instanceof HTMLButtonElement && el.disabled) return []
-              const action = el.dataset.toolbarAction ?? ''
-              const inMoreFlyout = Boolean(el.closest('.header-toolbar-more-menu'))
-              if (
-                !action ||
-                (!inMoreFlyout &&
-                  !PERIOD_TOOLBAR_ACTION_ID_SET.has(action) &&
-                  !EMBEDDED_HEADER_CHROME_ACTIONS.has(action) &&
-                  !EMBEDDED_FLOATING_CHROME_ACTIONS.has(action) &&
-                  !EMBEDDED_MODE_CHROME_ACTIONS.has(action) &&
-                  !EMBEDDED_EXPORT_CHROME_ACTIONS.has(action) &&
-                  !EMBEDDED_MORE_MENU_CHROME_ACTIONS.has(action))
-              )
-                return []
-              const rect = toolbarButtonRect(el)
-              return rect ? [{ ...rect, action }] : []
-            }
-          )
-        : []
-
-      const chromeRoot = chromeRef.current
-      const chromeZones = chromeRoot
-        ? Array.from(chromeRoot.querySelectorAll<HTMLElement>('[data-toolbar-action]')).flatMap(
-            (el) => {
-              // The period toolbar is inside AppChrome but uses separately clipped hit zones.
-              if (periodRoot?.contains(el)) return []
-              if (el instanceof HTMLButtonElement && el.disabled) return []
-              const action = el.dataset.toolbarAction ?? ''
-              if (
-                !action ||
-                (!EMBEDDED_FLOATING_CHROME_ACTIONS.has(action) &&
-                  !EMBEDDED_MODE_CHROME_ACTIONS.has(action) &&
-                  !EMBEDDED_EXPORT_CHROME_ACTIONS.has(action) &&
-                  !EMBEDDED_AUTH_CHROME_ACTIONS.has(action) &&
-                  !EMBEDDED_HEADER_CHROME_ACTIONS.has(action) &&
-                  !EMBEDDED_MORE_MENU_CHROME_ACTIONS.has(action))
-              )
-                return []
-              const r = el.getBoundingClientRect()
-              if (r.width < 1 || r.height < 1) return []
-              // Centered header title is easy to miss — enlarge its embedded hit box.
-              const pad =
-                action === CHROME_TOOLBAR_ACTIONS.editHeaderTitle
-                  ? { x: 6, y: 8 }
-                  : { x: 0, y: 0 }
-              return [
-                {
-                  x: Math.round(r.left - pad.x),
-                  y: Math.round(r.top - pad.y),
-                  width: Math.round(r.width + pad.x * 2),
-                  height: Math.round(r.height + pad.y * 2),
-                  action
-                }
-              ]
-            }
-          )
-        : []
-      const footerZones = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          '.neo-cal-shell [data-shell-chrome="footer"] [data-toolbar-action]'
-        )
-      ).flatMap((el) => {
-        if (el instanceof HTMLButtonElement && el.disabled) return []
-        const action = el.dataset.toolbarAction ?? ''
-        if (
-          !action ||
-          (!EMBEDDED_FOOTER_HINT_ACTIONS.has(action) && !EMBEDDED_FOOTER_LINK_ACTIONS.has(action))
-        )
-          return []
-        const r = el.getBoundingClientRect()
-        if (r.width < 1 || r.height < 1) return []
-        return [
-          {
-            x: Math.round(r.left),
-            y: Math.round(r.top),
-            width: Math.round(r.width),
-            height: Math.round(r.height),
-            action
-          }
-        ]
-      })
-      // Year-view month titles: WorkerW double-click → month view (not click-through).
-      const yearMonthZones = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          '.neo-cal-shell .year-month-title[data-toolbar-action]'
-        )
-      ).flatMap((el) => {
-        const action = el.dataset.toolbarAction ?? ''
-        if (!action || !PERIOD_TOOLBAR_ACTION_ID_SET.has(action)) return []
-        const r = el.getBoundingClientRect()
-        if (r.width < 1 || r.height < 1) return []
-        // Slightly taller hit box so “3월” is easy to double-click under icons.
-        const padY = 4
-        return [
-          {
-            x: Math.round(r.left),
-            y: Math.round(r.top - padY),
-            width: Math.round(r.width),
-            height: Math.round(r.height + padY * 2),
-            action
-          }
-        ]
-      })
-      api.setClickForwardHitZones([
-        ...toolbarZones,
-        ...chromeZones,
-        ...footerZones,
-        ...yearMonthZones
-      ])
+      // Publish every visible interactive control — no per-feature allowlist.
+      // New ⋯ / header / footer / dialog buttons then work in WorkerW without extra wiring.
+      const interactiveZones = collectEmbeddedInteractiveZones(toolbarButtonRect)
+      api.setClickForwardHitZones(interactiveZones)
 
       const grid = viewMode === 'year' ? yearBodyRef.current : monthBodyRef.current
       const shell = grid?.closest<HTMLElement>('.neo-cal-shell')
@@ -1156,7 +1040,7 @@ export function CalendarGrid({
 
       const excludeZones = Array.from(
         document.querySelectorAll<HTMLElement>(
-          '[data-shell-chrome="header"], [data-shell-chrome="header-actions"], [data-shell-chrome="period-header"], [data-shell-chrome="footer"], [data-shell-chrome="weekday-header"], .year-month-title, .header-toolbar-more-menu'
+          '[data-shell-chrome="header"], [data-shell-chrome="header-actions"], [data-shell-chrome="period-header"], [data-shell-chrome="footer"], [data-shell-chrome="weekday-header"], .year-month-title, .header-toolbar-more-menu, .desktop-recovery-banner'
         )
       ).flatMap((el) => {
         const r = el.getBoundingClientRect()
@@ -1170,7 +1054,7 @@ export function CalendarGrid({
           }
         ]
       })
-      api.setDayDblClickExcludeZones(excludeZones)
+      api.setDayDblClickExcludeZones([...excludeZones, ...collectEmbeddedCaptureExcludeRects()])
       api.setDesktopQuickEditContext?.({ viewMode, eventsHidden })
     }
 
@@ -1269,6 +1153,31 @@ export function CalendarGrid({
     storedHeaderCollapsed,
     guestHeaderCollapsed
   ])
+  // WorkerW: any in-shell modal / login wall must hold mouse capture.
+  useEffect(() => {
+    const api = window.neoCalendar
+    if (!api?.setAppDialogOpen) return
+    let lastHold: boolean | null = null
+    const syncCaptureHold = (): void => {
+      const { mode: currentMode, embedded: isEmbedded } = modeEmbeddedRef.current
+      if (currentMode !== 'desktop' || !isEmbedded) return
+      const open = isEmbeddedClickCaptureActive()
+      if (lastHold === open) return
+      lastHold = open
+      api.setAppDialogOpen?.(open)
+      publishHitZonesRef.current?.()
+    }
+    syncCaptureHold()
+    const observer = new MutationObserver(syncCaptureHold)
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'data-embedded-capture']
+    })
+    return () => observer.disconnect()
+  }, [mode, embedded, canEdit, authReady, loading])
+
   const openDayListPreview = useCallback((): void => {
     if (!requireEdit()) return
     if (isBrowserNeoCalendarHost() || !floatingPanels) {
@@ -2057,33 +1966,19 @@ export function CalendarGrid({
   useEffect(() => {
     const api = window.neoCalendar
     if (!api?.onToolbarClick) return
-    return api.onToolbarClick(({ action }) => {
-      const toolbarActionSet = PERIOD_TOOLBAR_ACTION_ID_SET
-      const chromeActionSet = new Set([
-        ...Array.from(EMBEDDED_FLOATING_CHROME_ACTIONS),
-        ...Array.from(EMBEDDED_MODE_CHROME_ACTIONS),
-        ...Array.from(EMBEDDED_EXPORT_CHROME_ACTIONS),
-        ...Array.from(EMBEDDED_AUTH_CHROME_ACTIONS),
-        ...Array.from(EMBEDDED_HEADER_CHROME_ACTIONS),
-        ...Array.from(EMBEDDED_MORE_MENU_CHROME_ACTIONS),
-        ...Array.from(EMBEDDED_FOOTER_HINT_ACTIONS),
-        ...Array.from(EMBEDDED_FOOTER_LINK_ACTIONS)
-      ])
+    return api.onToolbarClick(({ action, clientX, clientY }) => {
       const resolvedAction =
         action === PERIOD_TOOLBAR_ACTIONS.toggleDisplayOptions
           ? PERIOD_TOOLBAR_ACTIONS.moreMenu
           : action
-      const moreMenuHasAction = Boolean(
-        document.querySelector(
-          `.header-toolbar-more-menu [data-toolbar-action="${resolvedAction}"]`
-        )
-      )
-      if (
-        !toolbarActionSet.has(resolvedAction) &&
-        !chromeActionSet.has(resolvedAction) &&
-        !moreMenuHasAction
-      )
+      if (resolvedAction === EMBEDDED_INTERACTIVE_ACTION) {
+        if (typeof clientX === 'number' && typeof clientY === 'number') {
+          const hit = document.elementFromPoint(clientX, clientY)
+          clickEmbeddedInteractiveAt(clientX, clientY)
+          if (!hit?.closest('.header-toolbar-more')) setMoreMenuOpen(false)
+        }
         return
+      }
       if (resolvedAction === CHROME_TOOLBAR_ACTIONS.editHeaderTitle) {
         if (chromeRef.current?.querySelector(`[data-toolbar-action="${resolvedAction}"]`)) {
           openHeaderTitleEditorRef.current()
@@ -2096,13 +1991,20 @@ export function CalendarGrid({
         return
       }
       const btn = document.querySelector<HTMLElement>(
-        `.neo-cal-shell [data-toolbar-action="${resolvedAction}"]`
+        `[data-toolbar-action="${resolvedAction}"]`
       )
       if (btn instanceof HTMLButtonElement && btn.disabled) return
       // Embedded desktop gets no DOM pointer events: a forwarded click on any toolbar button
       // outside the ⋯ menu stands in for "click elsewhere" and closes the open menu.
       if (!btn?.closest('.header-toolbar-more')) setMoreMenuOpen(false)
-      btn?.click()
+      if (btn) {
+        btn.click()
+      } else if (typeof clientX === 'number' && typeof clientY === 'number') {
+        const clicked = clickEmbeddedInteractiveAt(clientX, clientY)
+        if (clicked && !document.elementFromPoint(clientX, clientY)?.closest('.header-toolbar-more')) {
+          setMoreMenuOpen(false)
+        }
+      }
       const { mode: currentMode, embedded: isEmbedded } = modeEmbeddedRef.current
       if (currentMode !== 'desktop' || !isEmbedded) {
         requestAnimationFrame(() => {

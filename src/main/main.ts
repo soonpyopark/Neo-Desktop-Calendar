@@ -127,6 +127,7 @@ import {
   EMBEDDED_FOOTER_HINT_ACTIONS,
   EMBEDDED_FOOTER_LINK_ACTIONS,
   EMBEDDED_HEADER_CHROME_ACTIONS,
+  EMBEDDED_INTERACTIVE_ACTION,
   EMBEDDED_MORE_MENU_CHROME_ACTIONS,
   PERIOD_TOOLBAR_ACTIONS,
   YEAR_MONTH_OPEN_ACTIONS
@@ -568,6 +569,7 @@ function triggerEmbeddedPeriodToolbar(payload: ToolbarClickPayload): void {
     return
   }
   if (
+    payload.action !== EMBEDDED_INTERACTIVE_ACTION &&
     !PERIOD_TOOLBAR_ACTION_IDS.has(payload.action) &&
     !EMBEDDED_FLOATING_CHROME_ACTIONS.has(payload.action) &&
     !EMBEDDED_EXPORT_CHROME_ACTIONS.has(payload.action) &&
@@ -1897,6 +1899,7 @@ function bootApp(): void {
     store: settingsStore,
     onModeChanged: broadcastMode,
     canAutoRetry: () => !blockingPanelsOpen && !isNativeDialogOpen(),
+    keepMouseCapture: () => appDialogOpen,
     recreateRecoveryWindow: () => {
       if (forceQuit) return
       panelWindowManager?.closeAll({ force: true })
@@ -2068,7 +2071,11 @@ function bootApp(): void {
       getZones: () => clickForwardHitZones,
       shouldProcessEmbeddedClick: (pt) => shouldProcessEmbeddedClickAtPoint(pt),
       onToolbarClick: (payload) => {
-        triggerEmbeddedPeriodToolbar({ action: payload.action })
+        triggerEmbeddedPeriodToolbar({
+          action: payload.action,
+          clientX: payload.clientX,
+          clientY: payload.clientY
+        })
       }
     })
     toolbarClick.start()
