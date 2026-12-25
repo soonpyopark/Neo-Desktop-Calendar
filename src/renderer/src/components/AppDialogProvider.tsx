@@ -10,7 +10,6 @@ import {
   type ReactNode
 } from 'react'
 import { cn } from '../lib/cn'
-import { setIgnoreMouseEvents } from '../lib/mouseBridge'
 import { InteractionUI } from './InteractionUI'
 
 type DialogVariant = 'default' | 'danger'
@@ -94,15 +93,13 @@ function AppDialogModal({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [dialog, onClose])
 
-  // WorkerW-embedded: hover never wakes click-through, so the modal must capture
-  // the main window until the user dismisses it (update check, confirms, …).
+  // WorkerW-embedded: hover never wakes click-through. Day clicks stay blocked,
+  // and 확인/취소 are delivered by the published hit-zone hook.
   useEffect(() => {
     if (!dialog) return undefined
     window.neoCalendar?.setAppDialogOpen?.(true)
-    setIgnoreMouseEvents(false, { allowWhileEmbedded: true })
     return () => {
       window.neoCalendar?.setAppDialogOpen?.(false)
-      setIgnoreMouseEvents(true, { forwardToOverlay: true })
     }
   }, [dialog])
 
@@ -145,6 +142,7 @@ function AppDialogModal({
           {dialog.type === 'choice' ? (
             <button
               type="button"
+              data-toolbar-action="app-dialog-extra"
               className="mr-auto rounded-full px-5 py-2 text-sm font-medium text-gcal-body transition-colors hover:bg-gcal-surface-2"
               onClick={() => onClose('extra')}
             >
@@ -154,6 +152,7 @@ function AppDialogModal({
           {isConfirm ? (
             <button
               type="button"
+              data-toolbar-action="app-dialog-cancel"
               className="rounded-full px-5 py-2 text-sm font-medium text-gcal-body transition-colors hover:bg-gcal-surface-2"
               onClick={() => onClose(false)}
             >
@@ -162,6 +161,7 @@ function AppDialogModal({
           ) : null}
           <button
             type="button"
+            data-toolbar-action="app-dialog-confirm"
             className={cn(
               'rounded-full px-5 py-2 text-sm font-medium transition-colors',
               dialog.variant === 'danger'

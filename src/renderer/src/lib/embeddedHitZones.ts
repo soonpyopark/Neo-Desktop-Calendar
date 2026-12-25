@@ -11,12 +11,15 @@ export type EmbeddedHitZone = EmbeddedHitRect & {
   action: string
 }
 
-/** In-shell surfaces that must capture the mouse while WorkerW-embedded. */
+/** Surfaces that block day-cell clicks while WorkerW-embedded. */
 export const EMBEDDED_CAPTURE_SELECTOR = [
   '.app-dialog-root',
   '[data-embedded-capture]',
   '.neo-cal-shell--login-only'
 ].join(', ')
+
+/** Login wall needs keyboard focus; dialogs use the hit-zone click hook instead. */
+export const EMBEDDED_KEYBOARD_CAPTURE_SELECTOR = '.neo-cal-shell--login-only'
 
 const CONTROL_SELECTOR = [
   '[data-toolbar-action]',
@@ -63,6 +66,10 @@ const CLICK_TARGET_SELECTOR = [
 
 export function isEmbeddedClickCaptureActive(): boolean {
   return Boolean(document.querySelector(EMBEDDED_CAPTURE_SELECTOR))
+}
+
+export function isEmbeddedKeyboardCaptureActive(): boolean {
+  return Boolean(document.querySelector(EMBEDDED_KEYBOARD_CAPTURE_SELECTOR))
 }
 
 function isVisibleControl(el: HTMLElement): boolean {

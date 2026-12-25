@@ -256,6 +256,8 @@ let panelWindowManager: PanelWindowManager | null = null
 let blockingPanelsOpen = false
 /** Main-window AppDialog is open — WorkerW must capture clicks for 확인/취소. */
 let appDialogOpen = false
+/** Login wall asked to capture WorkerW mouse for keyboard focus. */
+let embeddedKeyboardCapture = false
 let desktopShellWatch: ReturnType<typeof setInterval> | null = null
 /** Period toolbar footprints for WorkerW embedded click → action (stay embedded). */
 let clickForwardHitZones: ClickForwardClientZone[] = []
@@ -417,11 +419,24 @@ function shouldProcessEmbeddedClickAtPoint(pt: { x: number; y: number }): boolea
   return true
 }
 
+/**
+ * WorkerW never delivers hover-wake, and mouse-capture often still misses clicks.
+ * Dialog 확인/취소 must use the same hit-zone hook as the toolbar.
+ */
+function shouldProcessEmbeddedToolbarClickAtPoint(pt: { x: number; y: number }): boolean {
+  if (isNativeDialogOpen()) return false
+  if (getWorkerEmbedIssue(mainWindow)) return false
+  if (panelWindowManager?.isPointInsideAnyPanel(pt)) return false
+  if (!shouldProcessEmbeddedGlobalClick(mainWindow, pt)) return false
+  if (desktopHitHelperHost.isIconAtDipPoint(pt)) return false
+  return true
+}
+
 function restoreMainWindowMouseAfterPanels(): void {
   const win = mainWindow
   if (!win || win.isDestroyed()) return
   if (desktopMode.isInputLocked()) {
-    win.setIgnoreMouseEvents(true)
+    win.setIgnoreMouseEvents(!embeddedKeyboardCapture)
     return
   }
   if (desktopMode.getLaunchMode() === 'window' || desktopMode.isInteractionSuspended()) {
@@ -429,7 +444,7 @@ function restoreMainWindowMouseAfterPanels(): void {
     return
   }
   if (desktopMode.isWorkerEmbedded()) {
-    win.setIgnoreMouseEvents(appDialogOpen ? false : true)
+    win.setIgnoreMouseEvents(!embeddedKeyboardCapture)
     return
   }
   win.setIgnoreMouseEvents(true, { forward: true })
@@ -916,7 +931,7 @@ function registerIpc(): void {
       if (!mainWindow) return
       // Mode-switch swallow: do not let renderer clear ignore-mouse early.
       if (desktopMode.isInputLocked()) {
-        mainWindow.setIgnoreMouseEvents(appDialogOpen ? false : true)
+        mainWindow.setIgnoreMouseEvents(!embeddedKeyboardCapture)
         return
       }
       // Window mode + unlocked desktop: always capture.
@@ -930,10 +945,15 @@ function registerIpc(): void {
       // WorkerW-embedded: full click-through, unless an in-shell surface
       // needs clicks without undocking.
       if (desktopMode.isWorkerEmbedded()) {
-        if (appDialogOpen || (options?.allowWhileEmbedded && !ignore)) {
+        // Dialog buttons are clicked through the hit-zone hook. Capturing the
+        // WorkerW child does not deliver those clicks, so stay click-through
+        // unless a keyboard surface (login wall) asked to capture.
+        if (options?.allowWhileEmbedded && !ignore) {
+          embeddedKeyboardCapture = true
           mainWindow.setIgnoreMouseEvents(false)
           return
         }
+        embeddedKeyboardCapture = false
         mainWindow.setIgnoreMouseEvents(true)
         return
       }
@@ -954,10 +974,6 @@ function registerIpc(): void {
     if (event.sender !== mainWindow?.webContents) return
     appDialogOpen = Boolean(open)
     if (!mainWindow || mainWindow.isDestroyed()) return
-    if (appDialogOpen && desktopMode.isWorkerEmbedded()) {
-      mainWindow.setIgnoreMouseEvents(false)
-      return
-    }
     if (!appDialogOpen) restoreMainWindowMouseAfterPanels()
   })
   ipcMain.on('set-click-forward-hit-zones', (event, zones: ClickForwardHitZone[]) => {
@@ -1899,7 +1915,7 @@ function bootApp(): void {
     store: settingsStore,
     onModeChanged: broadcastMode,
     canAutoRetry: () => !blockingPanelsOpen && !isNativeDialogOpen(),
-    keepMouseCapture: () => appDialogOpen,
+    keepMouseCapture: () => embeddedKeyboardCapture,
     recreateRecoveryWindow: () => {
       if (forceQuit) return
       panelWindowManager?.closeAll({ force: true })
@@ -2069,7 +2085,7 @@ function bootApp(): void {
       isArmed: () => desktopMode.isWorkerEmbedded(),
       getScreenOrigin: () => hitTestScreenOrigin(),
       getZones: () => clickForwardHitZones,
-      shouldProcessEmbeddedClick: (pt) => shouldProcessEmbeddedClickAtPoint(pt),
+      shouldProcessEmbeddedClick: (pt) => shouldProcessEmbeddedToolbarClickAtPoint(pt),
       onToolbarClick: (payload) => {
         triggerEmbeddedPeriodToolbar({
           action: payload.action,

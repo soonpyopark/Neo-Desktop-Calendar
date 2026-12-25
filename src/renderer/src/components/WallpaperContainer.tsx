@@ -1,5 +1,5 @@
 import { type ReactElement, type ReactNode, useEffect } from 'react'
-import { isEmbeddedClickCaptureActive } from '../lib/embeddedHitZones'
+import { isEmbeddedKeyboardCaptureActive } from '../lib/embeddedHitZones'
 import {
   resetIgnoreMouseCache,
   setClickThroughEnabled,
@@ -32,7 +32,7 @@ export function WallpaperContainer({
     const syncMouseCapture = (clientX: number, clientY: number): void => {
       // Open modal must keep capture — WorkerW ignores hover-wake without allowWhileEmbedded,
       // and a normal setIgnoreMouse(false) would immediately restore click-through.
-      if (isEmbeddedClickCaptureActive()) {
+      if (isEmbeddedKeyboardCaptureActive()) {
         setIgnoreMouseEvents(false, { allowWhileEmbedded: true })
         return
       }
@@ -48,7 +48,7 @@ export function WallpaperContainer({
     }
 
     const onWindowMouseLeave = (): void => {
-      if (isEmbeddedClickCaptureActive()) return
+      if (isEmbeddedKeyboardCaptureActive()) return
       setIgnoreMouseEvents(true, { forwardToOverlay: true })
     }
 
@@ -67,7 +67,7 @@ export function WallpaperContainer({
         clickThrough ? ' is-desktop-embedded' : ' is-window-mode'
       }`}
       onMouseLeave={() => {
-        if (clickThrough && !isEmbeddedClickCaptureActive()) {
+        if (clickThrough && !isEmbeddedKeyboardCaptureActive()) {
           setIgnoreMouseEvents(true, { forwardToOverlay: true })
         }
       }}

@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type Ref
 } from 'react'
-import { isEmbeddedClickCaptureActive } from '../lib/embeddedHitZones'
+import { isEmbeddedKeyboardCaptureActive } from '../lib/embeddedHitZones'
 import { setIgnoreMouseEvents } from '../lib/mouseBridge'
 
 type CommonProps = {
@@ -85,7 +85,7 @@ function bindInteractionHandlers<T extends HTMLElement>(
           if (
             !isPortalFlyoutTarget(event.relatedTarget) &&
             !(event.relatedTarget instanceof Element && event.relatedTarget.closest('.app-dialog-root')) &&
-            !isEmbeddedClickCaptureActive()
+            !isEmbeddedKeyboardCaptureActive()
           ) {
             setIgnoreMouseEvents(true, { forwardToOverlay: true })
           }

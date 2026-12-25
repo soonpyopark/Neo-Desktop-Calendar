@@ -15,16 +15,20 @@ WorkerW 아래에서는 hover-wake가 오지 않는다. 새 버튼·메뉴·다�
 4. 메인은 **게시된 히트존 action**을 받는다. 새 버튼을 `PERIOD_TOOLBAR_ACTIONS` / `EMBEDDED_*_ACTIONS`에만 넣고 끝내지 않는다.
 5. action 버튼을 못 찾으면 전달된 `clientX`/`clientY`로 `clickEmbeddedInteractiveAt`를 실행한다.
 6. 겹치는 존은 더 작은 컨트롤이 이긴다.
+7. 앱 다이얼로그가 열려 있어도 **툴바/다이얼로그 히트존 클릭은 처리한다**. 날짜 더블클릭만 막는다. WorkerW에서 `setIgnoreMouseEvents(false)`만으로는 확인 버튼이 눌리지 않는다.
 
 ## 모달·로그인 벽
 
-`.app-dialog-root`, `[data-embedded-capture]`, `.neo-cal-shell--login-only`가 있으면 마우스를 캡처한다 (`setAppDialogOpen` + `allowWhileEmbedded`). `WallpaperContainer` / `InteractionUI` / `desktopMode`가 이 상태에서 click-through로 되돌리면 안 된다.
+`.app-dialog-root`, `[data-embedded-capture]`, `.neo-cal-shell--login-only`가 있으면 `setAppDialogOpen`으로 날짜 클릭을 막는다.
 
-새 인셸 모달은 `data-embedded-capture`를 붙인다.
+다이얼로그 확인/취소는 히트존 훅으로 누른다. 로그인 벽만 키보드를 위해 마우스를 캡처한다 (`allowWhileEmbedded`).
+
+새 인셸 모달 버튼은 히트존에 올라가도록 `button` 또는 `[data-toolbar-action]`을 쓴다.
 
 ## 하지 말 것
 
 - 새 ⋯ / 헤더 / 푸터 버튼을 바탕화면에서 쓰려면 허용 목록 추가만으로 해결하려 하지 말 것
+- 다이얼로그가 열렸다고 툴바 클릭 훅을 끄지 말 것
 - Principle 5 (`shouldProcessEmbeddedGlobalClick`)를 약화하지 말 것
 - 빈 바탕화면 클릭스루를 깨도록 큰 `.interaction-ui` 래퍼 전체를 히트존으로 올리지 말 것
 

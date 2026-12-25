@@ -37,13 +37,20 @@ assert.match(main, /EMBEDDED_INTERACTIVE_ACTION/)
 assert.match(main, /clickForwardHitZones\.some\(\(zone\) => zone\.action === payload\.action\)/)
 assert.match(main, /clientX: payload\.clientX/)
 assert.match(bridge, /hits\.sort\(\(a, b\) => a\.width \* a\.height - b\.width \* b\.height\)/)
-assert.match(dialog, /allowWhileEmbedded: true/)
 assert.match(dialog, /setAppDialogOpen/)
-assert.match(wallpaper, /isEmbeddedClickCaptureActive/)
+assert.match(dialog, /data-toolbar-action="app-dialog-confirm"/)
+assert.match(main, /shouldProcessEmbeddedToolbarClickAtPoint/)
+assert.match(main, /shouldProcessEmbeddedClick: \(pt\) => shouldProcessEmbeddedToolbarClickAtPoint\(pt\)/)
+assert.doesNotMatch(
+  main,
+  /function shouldProcessEmbeddedToolbarClickAtPoint[\s\S]*?if \(appDialogOpen\) return false/
+)
+assert.match(wallpaper, /isEmbeddedKeyboardCaptureActive/)
 assert.match(wallpaper, /allowWhileEmbedded: true/)
-assert.match(interaction, /isEmbeddedClickCaptureActive/)
+assert.match(interaction, /isEmbeddedKeyboardCaptureActive/)
 assert.match(desktopMode, /keepMouseCapture/)
 assert.match(recurrence, /data-embedded-capture/)
 assert.match(rule, /collectEmbeddedInteractiveZones/)
+assert.match(rule, /다이얼로그가 열려 있어도/)
 
 console.log('verify-embedded-clicks: ok')

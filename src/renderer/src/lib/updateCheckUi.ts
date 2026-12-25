@@ -85,7 +85,7 @@ export async function presentUpdateCheckResult(
   await dialog.alert(`최신 버전입니다.\n\n현재 버전: ${currentHint}`, { title })
 }
 
-function runtimeUpdatePlatform(): string {
+export function runtimeUpdatePlatform(): string {
   if (isBrowserNeoCalendarHost()) return 'browser'
   const ua = navigator.userAgent
   if (/Windows/i.test(ua)) return 'win32'
@@ -136,8 +136,27 @@ function availableUpdateMessage(result: UpdateCheckResult): string {
   return `새 버전이 있습니다: ${latest}\n\n현재 버전: ${currentHint}`
 }
 
-/** GitHub Releases를 확인한 뒤 결과 대화상자를 띄운다. */
+export function persistSkippedUpdateNotice(result: UpdateCheckResult): void {
+  writeSkippedUpdate(updateNoticeKey(result, runtimeUpdatePlatform()))
+}
+
+async function openUpdateCheckPanel(
+  source: 'manual' | 'startup',
+  result?: UpdateCheckResult
+): Promise<boolean> {
+  const api = window.neoCalendar
+  if (!api?.openPanelWindow || isBrowserNeoCalendarHost()) return false
+  const opened = await api.openPanelWindow({
+    kind: 'updateCheck',
+    source,
+    ...(result ? { result } : {})
+  })
+  return opened !== false
+}
+
+/** GitHub Releases를 확인한 뒤 설정창처럼 X로 닫는 결과 창을 연다. */
 export async function runUpdateCheck(dialog: DialogApi): Promise<void> {
+  if (await openUpdateCheckPanel('manual')) return
   const api = window.neoCalendar
   if (!api?.checkForUpdates) {
     await dialog.alert('업데이트 확인을 사용할 수 없습니다.', { title: '업데이트 확인' })
@@ -158,6 +177,8 @@ export async function runStartupUpdateCheck(dialog: DialogApi): Promise<void> {
   if (!isUpdateAvailable(result)) return
   const platform = runtimeUpdatePlatform()
   if (isStartupNoticeSkipped(readSkippedUpdate(), result, platform)) return
+
+  if (await openUpdateCheckPanel('startup', result)) return
 
   if (!dialog.choice) {
     await presentUpdateCheckResult(result, dialog)

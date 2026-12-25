@@ -13,6 +13,7 @@ import { EventResourceListPanelHost } from './panelHosts/EventResourceListPanelH
 import { AttachmentViewerPanelHost } from './panelHosts/AttachmentViewerPanelHost'
 import { HeaderTitleEditorPanelHost } from './panelHosts/HeaderTitleEditorPanelHost'
 import { FooterHelpPanelHost } from './panelHosts/FooterHelpPanelHost'
+import { UpdateCheckPanelHost } from './panelHosts/UpdateCheckPanelHost'
 
 export function PanelApp(): ReactElement | null {
   const [init, setInit] = useState<PanelWindowInit | null>(null)
@@ -64,6 +65,8 @@ export function PanelApp(): ReactElement | null {
       return <HeaderTitleEditorPanelHost />
     case 'footerHelp':
       return <FooterHelpPanelHost />
+    case 'updateCheck':
+      return <UpdateCheckPanelHost init={init} />
     default:
       return null
   }

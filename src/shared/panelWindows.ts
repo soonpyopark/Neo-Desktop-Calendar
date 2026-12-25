@@ -3,6 +3,7 @@ import {
   type QuickEditAnchorRect,
   type QuickEditViewMode
 } from './quickEditLayout'
+import type { UpdateCheckResult } from './updateCheck'
 
 export type PanelKind =
   | 'quickEdit'
@@ -18,10 +19,15 @@ export type PanelKind =
   | 'attachmentViewer'
   | 'headerTitleEditor'
   | 'footerHelp'
+  | 'updateCheck'
 
 /** Compact header-title editor (name / size / color) — initial size; host resizes to content. */
 export const HEADER_TITLE_EDITOR_PANEL_WIDTH = 450
 export const HEADER_TITLE_EDITOR_PANEL_HEIGHT = 380
+
+/** Update-check result panel — settings-like chrome with an X close button. */
+export const UPDATE_CHECK_PANEL_WIDTH = 420
+export const UPDATE_CHECK_PANEL_HEIGHT = 300
 
 /** Link / attachment chooser floating panel size. */
 export const EVENT_RESOURCE_LIST_PANEL_WIDTH = 448
@@ -112,6 +118,11 @@ export type PanelWindowInit =
   | {
       /** All footer tips in one search-sized panel. */
       kind: 'footerHelp'
+    }
+  | {
+      kind: 'updateCheck'
+      source?: 'manual' | 'startup'
+      result?: UpdateCheckResult
     }
 
 export type OpenPanelWindowRequest = PanelWindowInit & {
@@ -468,6 +479,16 @@ export function computePanelWindowBounds(options: {
       workArea,
       width: HEADER_TITLE_EDITOR_PANEL_WIDTH,
       height: HEADER_TITLE_EDITOR_PANEL_HEIGHT
+    })
+  }
+
+  if (init.kind === 'updateCheck') {
+    return centeredBounds({
+      mainOrigin,
+      mainSize,
+      workArea,
+      width: UPDATE_CHECK_PANEL_WIDTH,
+      height: UPDATE_CHECK_PANEL_HEIGHT
     })
   }
 

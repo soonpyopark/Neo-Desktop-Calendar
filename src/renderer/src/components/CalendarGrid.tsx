@@ -62,8 +62,10 @@ import {
   clickEmbeddedInteractiveAt,
   collectEmbeddedCaptureExcludeRects,
   collectEmbeddedInteractiveZones,
-  isEmbeddedClickCaptureActive
+  isEmbeddedClickCaptureActive,
+  isEmbeddedKeyboardCaptureActive
 } from '../lib/embeddedHitZones'
+import { setIgnoreMouseEvents } from '../lib/mouseBridge'
 import {
   type OpenPanelWindowRequest,
   type PanelAnchorRect,
@@ -696,6 +698,7 @@ export function CalendarGrid({
           'footerHelp',
           'exportOptions',
           'headerTitleEditor',
+          'updateCheck',
           'dayListPreview',
           'quickEdit',
           'eventDetail',
@@ -1153,7 +1156,7 @@ export function CalendarGrid({
     storedHeaderCollapsed,
     guestHeaderCollapsed
   ])
-  // WorkerW: any in-shell modal / login wall must hold mouse capture.
+  // WorkerW: modal blocks day clicks; login wall also captures keyboard.
   useEffect(() => {
     const api = window.neoCalendar
     if (!api?.setAppDialogOpen) return
@@ -1165,6 +1168,11 @@ export function CalendarGrid({
       if (lastHold === open) return
       lastHold = open
       api.setAppDialogOpen?.(open)
+      if (isEmbeddedKeyboardCaptureActive()) {
+        setIgnoreMouseEvents(false, { allowWhileEmbedded: true })
+      } else {
+        setIgnoreMouseEvents(true, { forwardToOverlay: true })
+      }
       publishHitZonesRef.current?.()
     }
     syncCaptureHold()

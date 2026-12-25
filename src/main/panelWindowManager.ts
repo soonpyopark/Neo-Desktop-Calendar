@@ -312,7 +312,8 @@ export class PanelWindowManager {
     'footerHelp',
     'exportOptions',
     'headerTitleEditor',
-    'dayListPreview'
+    'dayListPreview',
+    'updateCheck'
   ]
 
   /** Nested overlays — keep their parent (quickEdit / editor / detail) open. */
@@ -704,6 +705,7 @@ export class PanelWindowManager {
       || init.kind === 'exportOptions'
       || init.kind === 'footerHelp'
       || init.kind === 'headerTitleEditor'
+      || init.kind === 'updateCheck'
     ) {
       const existing = this.entriesBySlot.get(init.kind)
       if (existing && isWinAlive(existing.win)) {
@@ -760,6 +762,7 @@ export class PanelWindowManager {
       || init.kind === 'eventResourceList'
       || init.kind === 'attachmentViewer'
       || init.kind === 'headerTitleEditor'
+      || init.kind === 'updateCheck'
       // Top-level so the native color eyedropper can sample outside the settings panel.
       || init.kind === 'settings'
     const topLevel =
