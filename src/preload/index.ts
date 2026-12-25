@@ -147,6 +147,21 @@ const api: NeoCalendarApi = {
   closePanelWindow: () => {
     ipcRenderer.send('panel-close')
   },
+  completeAppDialog: (payload) => {
+    ipcRenderer.send('app-dialog-complete', payload)
+  },
+  onAppDialogResult: (listener) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { requestId: string; result: boolean | 'extra' }
+    ): void => {
+      listener(payload)
+    }
+    ipcRenderer.on('app-dialog-result', handler)
+    return () => {
+      ipcRenderer.removeListener('app-dialog-result', handler)
+    }
+  },
   closePanelSlot: (kind) => {
     ipcRenderer.send('panel-close-slot', kind)
   },

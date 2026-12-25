@@ -19,9 +19,11 @@ WorkerW 아래에서는 hover-wake가 오지 않는다. 새 버튼·메뉴·다�
 
 ## 모달·로그인 벽
 
-`.app-dialog-root`, `[data-embedded-capture]`, `.neo-cal-shell--login-only`가 있으면 `setAppDialogOpen`으로 날짜 클릭을 막는다.
+메인 창의 `alert` / `confirm` / `choice`는 바탕화면·창 모드에서 **설정창처럼 별도 패널**로 연다 (`kind: 'appDialog'`). 제목 줄 X로 닫힌다. WorkerW 클릭스루 위에 인셸 확인 창을 띄우지 않는다.
 
-다이얼로그 확인/취소는 히트존 훅으로 누른다. 로그인 벽만 키보드를 위해 마우스를 캡처한다 (`allowWhileEmbedded`).
+패널·빠른편집 창 안의 대화상자는 그 창이 클릭을 받으므로 기존 인셸 모달을 유지한다.
+
+로그인 벽만 키보드를 위해 마우스를 캡처한다 (`allowWhileEmbedded`).
 
 새 인셸 모달 버튼은 히트존에 올라가도록 `button` 또는 `[data-toolbar-action]`을 쓴다.
 
@@ -29,6 +31,7 @@ WorkerW 아래에서는 hover-wake가 오지 않는다. 새 버튼·메뉴·다�
 
 - 새 ⋯ / 헤더 / 푸터 버튼을 바탕화면에서 쓰려면 허용 목록 추가만으로 해결하려 하지 말 것
 - 다이얼로그가 열렸다고 툴바 클릭 훅을 끄지 말 것
+- 메인 창 알림/확인을 WorkerW 인셸 모달로 되돌리지 말 것
 - Principle 5 (`shouldProcessEmbeddedGlobalClick`)를 약화하지 말 것
 - 빈 바탕화면 클릭스루를 깨도록 큰 `.interaction-ui` 래퍼 전체를 히트존으로 올리지 말 것
 

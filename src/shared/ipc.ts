@@ -423,6 +423,11 @@ export type NeoCalendarApi = {
   getPanelInit: () => Promise<PanelWindowInit | null>
   openPanelWindow: (request: OpenPanelWindowRequest) => Promise<boolean>
   closePanelWindow: () => void
+  /** Floating app-dialog panel → main window: resolve the waiting alert/confirm/choice. */
+  completeAppDialog?: (payload: { requestId: string; result: boolean | 'extra' }) => void
+  onAppDialogResult?: (
+    listener: (payload: { requestId: string; result: boolean | 'extra' }) => void
+  ) => () => void
   /** Close a floating panel by kind (sibling slots; e.g. eventDetail after recurring delete). */
   closePanelSlot: (kind: PanelKind) => void
   /**

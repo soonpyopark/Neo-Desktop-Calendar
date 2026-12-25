@@ -25,6 +25,7 @@ const ok = await confirm('삭제할까요?', { variant: 'danger', confirmLabel: 
 - Always wrap the React tree with `<AppDialogProvider>` (see `main.tsx`).
 - Prefer `variant: 'danger'` for destructive confirms.
 - Exception: main-process crash before React mounts may use `dialog.showErrorBox`.
+- Main Electron window: `useAppDialog()` opens a floating panel with an X close button (same pattern as Settings). Do not put a new confirm/alert overlay on the WorkerW click-through surface.
 
 ## 원칙 4 — 모든 창은 프로그램 안에서만
 Popovers, dialogs, flyouts, and quick-edit panels must stay inside the app shell (`.neo-cal-shell`), not only the Electron window. They must not paint or open outside the main calendar chrome.

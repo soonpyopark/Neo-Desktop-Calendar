@@ -20,6 +20,7 @@ export type PanelKind =
   | 'headerTitleEditor'
   | 'footerHelp'
   | 'updateCheck'
+  | 'appDialog'
 
 /** Compact header-title editor (name / size / color) — initial size; host resizes to content. */
 export const HEADER_TITLE_EDITOR_PANEL_WIDTH = 450
@@ -28,6 +29,10 @@ export const HEADER_TITLE_EDITOR_PANEL_HEIGHT = 380
 /** Update-check result panel — settings-like chrome with an X close button. */
 export const UPDATE_CHECK_PANEL_WIDTH = 420
 export const UPDATE_CHECK_PANEL_HEIGHT = 300
+
+/** In-app alert/confirm/choice — settings-like chrome with an X close button. */
+export const APP_DIALOG_PANEL_WIDTH = 420
+export const APP_DIALOG_PANEL_HEIGHT = 280
 
 /** Link / attachment chooser floating panel size. */
 export const EVENT_RESOURCE_LIST_PANEL_WIDTH = 448
@@ -123,6 +128,17 @@ export type PanelWindowInit =
       kind: 'updateCheck'
       source?: 'manual' | 'startup'
       result?: UpdateCheckResult
+    }
+  | {
+      kind: 'appDialog'
+      requestId: string
+      dialogType: 'alert' | 'confirm' | 'choice'
+      message: string
+      title?: string
+      confirmLabel?: string
+      cancelLabel?: string
+      extraLabel?: string
+      variant?: 'default' | 'danger'
     }
 
 export type OpenPanelWindowRequest = PanelWindowInit & {
@@ -489,6 +505,16 @@ export function computePanelWindowBounds(options: {
       workArea,
       width: UPDATE_CHECK_PANEL_WIDTH,
       height: UPDATE_CHECK_PANEL_HEIGHT
+    })
+  }
+
+  if (init.kind === 'appDialog') {
+    return centeredBounds({
+      mainOrigin,
+      mainSize,
+      workArea,
+      width: APP_DIALOG_PANEL_WIDTH,
+      height: APP_DIALOG_PANEL_HEIGHT
     })
   }
 

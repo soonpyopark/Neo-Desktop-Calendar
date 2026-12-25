@@ -10,6 +10,8 @@ import {
   type ReactNode
 } from 'react'
 import { cn } from '../lib/cn'
+import { isBrowserNeoCalendarHost } from '../lib/browserNeoCalendar'
+import { CloseIcon } from './CalendarHeaderIcons'
 import { InteractionUI } from './InteractionUI'
 
 type DialogVariant = 'default' | 'danger'
@@ -77,12 +79,32 @@ function resolveDialog(dialog: AppDialog, result: boolean | 'extra'): void {
   else dialog.resolve()
 }
 
-function AppDialogModal({
+export type AppDialogView = {
+  type: 'alert' | 'confirm' | 'choice'
+  message: string
+  title?: string
+  confirmLabel?: string
+  cancelLabel?: string
+  extraLabel?: string
+  variant?: DialogVariant
+}
+
+function shouldUseFloatingAppDialog(): boolean {
+  if (isBrowserNeoCalendarHost()) return false
+  if (!window.neoCalendar?.openPanelWindow) return false
+  if (document.documentElement.classList.contains('neo-panel-window')) return false
+  if (document.documentElement.classList.contains('neo-quick-edit-window')) return false
+  return true
+}
+
+export function AppDialogModal({
   dialog,
-  onClose
+  onClose,
+  layout = 'overlay'
 }: {
-  dialog: AppDialog | null
+  dialog: AppDialogView | null
   onClose: (result: boolean | 'extra') => void
+  layout?: 'overlay' | 'panel'
 }): ReactElement | null {
   useEffect(() => {
     if (!dialog) return undefined
@@ -93,47 +115,55 @@ function AppDialogModal({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [dialog, onClose])
 
-  // WorkerW-embedded: hover never wakes click-through. Day clicks stay blocked,
-  // and 확인/취소 are delivered by the published hit-zone hook.
+  // Overlay dialogs on WorkerW still mark the main window so day clicks stay blocked.
   useEffect(() => {
-    if (!dialog) return undefined
+    if (!dialog || layout === 'panel') return undefined
     window.neoCalendar?.setAppDialogOpen?.(true)
     return () => {
       window.neoCalendar?.setAppDialogOpen?.(false)
     }
-  }, [dialog])
+  }, [dialog, layout])
 
   if (!dialog) return null
 
   const isConfirm = dialog.type === 'confirm' || dialog.type === 'choice'
   const confirmLabel = dialog.confirmLabel ?? '확인'
   const cancelLabel = isConfirm ? (dialog.cancelLabel ?? '취소') : '취소'
-  const extraLabel = dialog.type === 'choice' ? dialog.extraLabel : ''
+  const extraLabel = dialog.extraLabel ?? ''
+  const isPanel = layout === 'panel'
 
-  return (
-    <InteractionUI
-      className="app-dialog-root fixed inset-0 z-[100] flex items-center justify-center bg-transparent p-4"
-      onClick={() => onClose(false)}
-      role="presentation"
-    >
+  const card = (
       <div
         className={cn(
-          'neo-modal-shell settings-scroll max-h-[calc(100vh-2rem)] w-full overflow-y-auto',
-          dialog.type === 'choice' ? 'max-w-[420px]' : 'max-w-[360px]'
+          'neo-modal-shell settings-scroll overflow-y-auto',
+          isPanel
+            ? 'flex h-full w-full max-h-full flex-col'
+            : 'max-h-[calc(100vh-2rem)] w-full',
+          !isPanel && (dialog.type === 'choice' ? 'max-w-[420px]' : 'max-w-[360px]')
         )}
         onClick={(event) => event.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="app-dialog-message"
       >
-        {dialog.title ? (
-          <h3 className="px-6 pt-6 text-base font-medium text-gcal-heading">{dialog.title}</h3>
-        ) : null}
+        <div className="settings-panel-toolbar">
+          <h3 className="settings-panel-toolbar-title">{dialog.title || '알림'}</h3>
+          <button
+            type="button"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full text-gcal-muted transition-colors hover:bg-gcal-surface-2 hover:text-gcal-heading"
+            onClick={() => onClose(dialog.type === 'alert' ? true : false)}
+            onMouseDown={(event) => event.stopPropagation()}
+            aria-label="닫기"
+            title="닫기"
+          >
+            <CloseIcon size={20} />
+          </button>
+        </div>
         <p
           id="app-dialog-message"
           className={cn(
             'whitespace-pre-line px-6 text-sm leading-relaxed text-gcal-body',
-            dialog.title ? 'pt-2 pb-5' : 'py-6'
+            'py-5'
           )}
         >
           {dialog.message}
@@ -174,6 +204,23 @@ function AppDialogModal({
           </button>
         </div>
       </div>
+  )
+
+  if (isPanel) {
+    return (
+      <div className="app-dialog-root flex h-full w-full items-stretch justify-stretch">
+        {card}
+      </div>
+    )
+  }
+
+  return (
+    <InteractionUI
+      className="app-dialog-root fixed inset-0 z-[100] flex items-center justify-center bg-transparent p-4"
+      onClick={() => onClose(false)}
+      role="presentation"
+    >
+      {card}
     </InteractionUI>
   )
 }
@@ -182,23 +229,51 @@ export function AppDialogProvider({ children }: { children: ReactNode }): ReactE
   const [dialog, setDialog] = useState<AppDialog | null>(null)
   const dialogRef = useRef<AppDialog | null>(null)
   const queueRef = useRef<AppDialog[]>([])
+  const floatingRequestIdRef = useRef<string | null>(null)
 
   const showNext = useCallback((): void => {
     const next = queueRef.current.shift() ?? null
     dialogRef.current = next
-    setDialog(next)
+    if (!next) {
+      setDialog(null)
+      return
+    }
+    if (!shouldUseFloatingAppDialog()) {
+      setDialog(next)
+      return
+    }
+    setDialog(null)
+    const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    floatingRequestIdRef.current = requestId
+    void window.neoCalendar
+      ?.openPanelWindow?.({
+        kind: 'appDialog',
+        requestId,
+        dialogType: next.type,
+        message: next.message,
+        title: next.title,
+        confirmLabel: next.confirmLabel,
+        cancelLabel: next.type === 'alert' ? undefined : next.cancelLabel,
+        extraLabel: next.type === 'choice' ? next.extraLabel : undefined,
+        variant: next.variant
+      })
+      .then((opened) => {
+        if (opened === false) setDialog(next)
+      })
+      .catch(() => setDialog(next))
   }, [])
 
   const enqueue = useCallback(
     (next: AppDialog): void => {
       if (!dialogRef.current) {
         dialogRef.current = next
-        setDialog(next)
+        queueRef.current.unshift(next)
+        showNext()
         return
       }
       queueRef.current.push(next)
     },
-    []
+    [showNext]
   )
 
   const closeDialog = useCallback(
@@ -220,7 +295,9 @@ export function AppDialogProvider({ children }: { children: ReactNode }): ReactE
     const current = dialogRef.current
     const queued = queueRef.current.splice(0)
     dialogRef.current = null
+    floatingRequestIdRef.current = null
     setDialog(null)
+    window.neoCalendar?.closePanelSlot?.('appDialog')
     if (current) resolveDialog(current, false)
     for (const item of queued) resolveDialog(item, false)
   }, [])
@@ -275,6 +352,16 @@ export function AppDialogProvider({ children }: { children: ReactNode }): ReactE
     },
     [enqueue]
   )
+
+  useEffect(() => {
+    const api = window.neoCalendar
+    if (!api?.onAppDialogResult) return undefined
+    return api.onAppDialogResult(({ requestId, result }) => {
+      if (floatingRequestIdRef.current !== requestId) return
+      floatingRequestIdRef.current = null
+      closeDialog(result)
+    })
+  }, [closeDialog])
 
   // WorkerW re-embed / enter desktop under icons — never leave a modal on click-through.
   useEffect(() => {

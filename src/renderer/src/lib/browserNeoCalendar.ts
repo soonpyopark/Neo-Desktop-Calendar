@@ -417,6 +417,8 @@ export function installBrowserNeoCalendar(): void {
     openPanelWindow: async () => false,
     closePanelSlot: () => undefined,
     closePanelWindow: () => undefined,
+    completeAppDialog: () => undefined,
+    onAppDialogResult: () => () => undefined,
     blockPanelOutsideClose: () => undefined,
     closeAfterEventDelete: () => undefined,
     routePanelWindow: async () => false,

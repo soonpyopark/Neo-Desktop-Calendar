@@ -137,6 +137,17 @@ export class PanelWindowManager {
       if (slot) this.closeSlot(slot)
     })
 
+    ipcMain.on(
+      'app-dialog-complete',
+      (event, payload: { requestId?: string; result?: boolean | 'extra' }) => {
+        if (!this.slotByWebContentsId.has(event.sender.id)) return
+        const requestId = String(payload?.requestId ?? '').trim()
+        if (!requestId) return
+        const result = payload?.result === 'extra' ? 'extra' : Boolean(payload?.result)
+        this.finishAppDialog(requestId, result)
+      }
+    )
+
     ipcMain.on('panel-close-slot', (_event, kind: PanelKind) => {
       if (typeof kind === 'string' && kind) this.closeSlot(kind)
     })
@@ -320,8 +331,12 @@ export class PanelWindowManager {
   private static readonly NESTED_OVERLAY_SLOTS = new Set<PanelSlot>([
     'recurrenceScope',
     'eventResourceList',
-    'attachmentViewer'
+    'attachmentViewer',
+    'appDialog'
   ])
+
+  private appDialogResultSent = false
+  private pendingAppDialogRequestId: string | null = null
 
   private softDismissEventEditor(): void {
     const editor = this.entriesBySlot.get('eventEditor')
@@ -403,6 +418,10 @@ export class PanelWindowManager {
     this.slotByWebContentsId.set(webContentsId, slot)
     if (slot === 'dayListPreview') this.notifyDayListPreviewOpen(true)
     if (isChromeTogglePanelKind(slot)) this.notifyChromePanelOpen(slot, true)
+    if (slot === 'appDialog' && init.kind === 'appDialog') {
+      this.pendingAppDialogRequestId = init.requestId
+      this.appDialogResultSent = false
+    }
     this.notifyPanelStackChanged()
   }
 
@@ -417,6 +436,7 @@ export class PanelWindowManager {
       }
       if (slot === 'dayListPreview') this.notifyDayListPreviewOpen(false)
       if (isChromeTogglePanelKind(slot)) this.notifyChromePanelOpen(slot, false)
+      if (slot === 'appDialog') this.finishAppDialogFromClose()
       if (this.entriesBySlot.size === 0) {
         this.stopOutsideListener()
       }
@@ -426,11 +446,35 @@ export class PanelWindowManager {
       this.slotByWebContentsId.delete(webContentsId)
       if (slot === 'dayListPreview') this.notifyDayListPreviewOpen(false)
       if (isChromeTogglePanelKind(slot)) this.notifyChromePanelOpen(slot, false)
+      if (slot === 'appDialog') this.finishAppDialogFromClose()
       if (this.entriesBySlot.size === 0) {
         this.stopOutsideListener()
       }
       this.notifyPanelStackChanged()
     }
+  }
+
+  private finishAppDialog(requestId: string, result: boolean | 'extra'): void {
+    if (!this.pendingAppDialogRequestId || this.pendingAppDialogRequestId !== requestId) return
+    this.appDialogResultSent = true
+    const main = this.getMainWindow()
+    if (main && !main.isDestroyed()) {
+      main.webContents.send('app-dialog-result', { requestId, result })
+    }
+    this.closeSlot('appDialog')
+  }
+
+  private finishAppDialogFromClose(): void {
+    const requestId = this.pendingAppDialogRequestId
+    if (!requestId) return
+    if (!this.appDialogResultSent) {
+      const main = this.getMainWindow()
+      if (main && !main.isDestroyed()) {
+        main.webContents.send('app-dialog-result', { requestId, result: false })
+      }
+    }
+    this.pendingAppDialogRequestId = null
+    this.appDialogResultSent = false
   }
 
   private notifyPanelStackChanged(): void {
@@ -763,6 +807,7 @@ export class PanelWindowManager {
       || init.kind === 'attachmentViewer'
       || init.kind === 'headerTitleEditor'
       || init.kind === 'updateCheck'
+      || init.kind === 'appDialog'
       // Top-level so the native color eyedropper can sample outside the settings panel.
       || init.kind === 'settings'
     const topLevel =

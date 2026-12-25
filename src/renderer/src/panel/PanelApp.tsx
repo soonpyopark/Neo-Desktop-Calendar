@@ -14,6 +14,7 @@ import { AttachmentViewerPanelHost } from './panelHosts/AttachmentViewerPanelHos
 import { HeaderTitleEditorPanelHost } from './panelHosts/HeaderTitleEditorPanelHost'
 import { FooterHelpPanelHost } from './panelHosts/FooterHelpPanelHost'
 import { UpdateCheckPanelHost } from './panelHosts/UpdateCheckPanelHost'
+import { AppDialogPanelHost } from './panelHosts/AppDialogPanelHost'
 
 export function PanelApp(): ReactElement | null {
   const [init, setInit] = useState<PanelWindowInit | null>(null)
@@ -67,6 +68,8 @@ export function PanelApp(): ReactElement | null {
       return <FooterHelpPanelHost />
     case 'updateCheck':
       return <UpdateCheckPanelHost init={init} />
+    case 'appDialog':
+      return <AppDialogPanelHost init={init} />
     default:
       return null
   }
