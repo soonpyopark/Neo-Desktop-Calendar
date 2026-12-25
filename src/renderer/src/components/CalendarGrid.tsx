@@ -58,6 +58,7 @@ import {
   EMBEDDED_FOOTER_HINT_ACTIONS,
   EMBEDDED_FOOTER_LINK_ACTIONS,
   EMBEDDED_HEADER_CHROME_ACTIONS,
+  EMBEDDED_MORE_MENU_CHROME_ACTIONS,
   EMBEDDED_MODE_CHROME_ACTIONS,
   FOOTER_HINT_ACTIONS,
   PERIOD_TOOLBAR_ACTIONS,
@@ -1022,13 +1023,16 @@ export function CalendarGrid({
             (el) => {
               if (el instanceof HTMLButtonElement && el.disabled) return []
               const action = el.dataset.toolbarAction ?? ''
+              const inMoreFlyout = Boolean(el.closest('.header-toolbar-more-menu'))
               if (
                 !action ||
-                (!PERIOD_TOOLBAR_ACTION_ID_SET.has(action) &&
+                (!inMoreFlyout &&
+                  !PERIOD_TOOLBAR_ACTION_ID_SET.has(action) &&
                   !EMBEDDED_HEADER_CHROME_ACTIONS.has(action) &&
                   !EMBEDDED_FLOATING_CHROME_ACTIONS.has(action) &&
                   !EMBEDDED_MODE_CHROME_ACTIONS.has(action) &&
-                  !EMBEDDED_EXPORT_CHROME_ACTIONS.has(action))
+                  !EMBEDDED_EXPORT_CHROME_ACTIONS.has(action) &&
+                  !EMBEDDED_MORE_MENU_CHROME_ACTIONS.has(action))
               )
                 return []
               const rect = toolbarButtonRect(el)
@@ -1051,7 +1055,8 @@ export function CalendarGrid({
                   !EMBEDDED_MODE_CHROME_ACTIONS.has(action) &&
                   !EMBEDDED_EXPORT_CHROME_ACTIONS.has(action) &&
                   !EMBEDDED_AUTH_CHROME_ACTIONS.has(action) &&
-                  !EMBEDDED_HEADER_CHROME_ACTIONS.has(action))
+                  !EMBEDDED_HEADER_CHROME_ACTIONS.has(action) &&
+                  !EMBEDDED_MORE_MENU_CHROME_ACTIONS.has(action))
               )
                 return []
               const r = el.getBoundingClientRect()
@@ -2060,6 +2065,7 @@ export function CalendarGrid({
         ...Array.from(EMBEDDED_EXPORT_CHROME_ACTIONS),
         ...Array.from(EMBEDDED_AUTH_CHROME_ACTIONS),
         ...Array.from(EMBEDDED_HEADER_CHROME_ACTIONS),
+        ...Array.from(EMBEDDED_MORE_MENU_CHROME_ACTIONS),
         ...Array.from(EMBEDDED_FOOTER_HINT_ACTIONS),
         ...Array.from(EMBEDDED_FOOTER_LINK_ACTIONS)
       ])
@@ -2067,7 +2073,17 @@ export function CalendarGrid({
         action === PERIOD_TOOLBAR_ACTIONS.toggleDisplayOptions
           ? PERIOD_TOOLBAR_ACTIONS.moreMenu
           : action
-      if (!toolbarActionSet.has(resolvedAction) && !chromeActionSet.has(resolvedAction)) return
+      const moreMenuHasAction = Boolean(
+        document.querySelector(
+          `.header-toolbar-more-menu [data-toolbar-action="${resolvedAction}"]`
+        )
+      )
+      if (
+        !toolbarActionSet.has(resolvedAction) &&
+        !chromeActionSet.has(resolvedAction) &&
+        !moreMenuHasAction
+      )
+        return
       if (resolvedAction === CHROME_TOOLBAR_ACTIONS.editHeaderTitle) {
         if (chromeRef.current?.querySelector(`[data-toolbar-action="${resolvedAction}"]`)) {
           openHeaderTitleEditorRef.current()

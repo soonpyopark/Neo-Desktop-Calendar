@@ -127,6 +127,7 @@ import {
   EMBEDDED_FOOTER_HINT_ACTIONS,
   EMBEDDED_FOOTER_LINK_ACTIONS,
   EMBEDDED_HEADER_CHROME_ACTIONS,
+  EMBEDDED_MORE_MENU_CHROME_ACTIONS,
   PERIOD_TOOLBAR_ACTIONS,
   YEAR_MONTH_OPEN_ACTIONS
 } from '../shared/ipc'
@@ -570,7 +571,9 @@ function triggerEmbeddedPeriodToolbar(payload: ToolbarClickPayload): void {
     !EMBEDDED_AUTH_CHROME_ACTIONS.has(payload.action) &&
     !EMBEDDED_HEADER_CHROME_ACTIONS.has(payload.action) &&
     !EMBEDDED_FOOTER_HINT_ACTIONS.has(payload.action) &&
-    !EMBEDDED_FOOTER_LINK_ACTIONS.has(payload.action)
+    !EMBEDDED_FOOTER_LINK_ACTIONS.has(payload.action) &&
+    !EMBEDDED_MORE_MENU_CHROME_ACTIONS.has(payload.action) &&
+    !clickForwardHitZones.some((zone) => zone.action === payload.action)
   ) {
     return
   }

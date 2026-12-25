@@ -260,6 +260,11 @@ export const EMBEDDED_HEADER_CHROME_ACTIONS = new Set<string>([
   CHROME_TOOLBAR_ACTIONS.minimizeToTray
 ])
 
+/** ⋯ menu chrome ids that stay on WorkerW (dialogs / in-place checks). */
+export const EMBEDDED_MORE_MENU_CHROME_ACTIONS = new Set<string>([
+  CHROME_TOOLBAR_ACTIONS.checkForUpdates
+])
+
 /** Year-view month title → open that month (`open-year-month-0` … `open-year-month-11`). */
 export const YEAR_MONTH_OPEN_ACTION_PREFIX = 'open-year-month-'
 
