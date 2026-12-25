@@ -7,7 +7,9 @@ import {
   type ReactElement
 } from 'react'
 import { InteractionUI } from './InteractionUI'
+import { useAppDialog } from './AppDialogProvider'
 import { clampFixedPosition } from '../lib/popoverPosition'
+import { runUpdateCheck } from '../lib/updateCheckUi'
 import { CHROME_TOOLBAR_ACTIONS, PERIOD_TOOLBAR_ACTIONS } from '../../../shared/ipc'
 import {
   toolbarIconBtnActiveClass,
@@ -21,6 +23,7 @@ import {
   HideCompletedCheckIcon,
   HideEventsEyeIcon,
   MoreHorizIcon,
+  UpdateCheckIcon,
   WebBrowserIcon
 } from './CalendarHeaderIcons'
 
@@ -125,11 +128,13 @@ export function HeaderToolbarMoreMenu(props: HeaderToolbarMoreMenuProps): ReactE
     onOpenFooterHelp
   } = props
 
+  const { alert, confirm } = useAppDialog()
   const rootRef = useRef<HTMLDivElement | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
   const onMenuLaidOutRef = useRef(onMenuLaidOut)
   onMenuLaidOutRef.current = onMenuLaidOut
   const [menuStyle, setMenuStyle] = useState<CSSProperties | null>(null)
+  const [updateChecking, setUpdateChecking] = useState(false)
 
   useLayoutEffect(() => {
     if (!open) {
@@ -200,6 +205,13 @@ export function HeaderToolbarMoreMenu(props: HeaderToolbarMoreMenuProps): ReactE
   const closeAfter = (fn: () => void): void => {
     fn()
     onOpenChange(false)
+  }
+
+  const handleUpdateCheck = (): void => {
+    if (updateChecking) return
+    onOpenChange(false)
+    setUpdateChecking(true)
+    void runUpdateCheck({ alert, confirm }).finally(() => setUpdateChecking(false))
   }
 
   return (
@@ -612,6 +624,22 @@ export function HeaderToolbarMoreMenu(props: HeaderToolbarMoreMenuProps): ReactE
                 <ExportIcon />
               </span>
               <span>내려받기</span>
+            </InteractionUI>
+            <InteractionUI
+              as="button"
+              type="button"
+              role="menuitem"
+              className={cn('header-toolbar-more-row', updateChecking && LOGIN_MUTED_CLASS)}
+              captureOnHover={captureOnHover}
+              data-toolbar-action={CHROME_TOOLBAR_ACTIONS.checkForUpdates}
+              disabled={updateChecking}
+              title="GitHub Releases에서 새 버전·이 OS용 빌드를 확인합니다"
+              onClick={handleUpdateCheck}
+            >
+              <span className={iconBtn}>
+                <UpdateCheckIcon />
+              </span>
+              <span>{updateChecking ? '확인 중…' : '업데이트 확인'}</span>
             </InteractionUI>
             <InteractionUI
               as="button"

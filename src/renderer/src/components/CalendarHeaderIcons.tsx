@@ -477,3 +477,15 @@ export function HelpIcon(): ReactElement {
     </svg>
   )
 }
+
+/** ⋯ menu — check GitHub Releases for a newer build. */
+export function UpdateCheckIcon(): ReactElement {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="currentColor"
+        d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 8 8h-2a6 6 0 1 1-1.76-4.24L13 11h7V4l-2.35 2.35z"
+      />
+    </svg>
+  )
+}

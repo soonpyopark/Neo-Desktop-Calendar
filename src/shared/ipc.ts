@@ -195,6 +195,8 @@ export const CHROME_TOOLBAR_ACTIONS = {
   export: 'export',
   /** All footer hints in a search-sized help panel. */
   footerHelp: 'footer-help',
+  /** GitHub Releases update check (⋯ menu). */
+  checkForUpdates: 'check-for-updates',
   enterDesktop: 'enter-desktop',
   enterWindow: 'enter-window',
   resetWindowSize: 'reset-window-size',
